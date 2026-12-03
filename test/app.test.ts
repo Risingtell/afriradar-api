@@ -354,13 +354,16 @@ describe("Concordium agents", () => {
   const STRANGER = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
   const badge = "JyP9X11eGJ1sYCvZWkWg6";
   // A registry where AGENT is bound, Active and its card matches; every other wallet has no agent.
+  let lookups = 0;
   const rpc = async (tool: string, args: Record<string, any>) => {
     if (tool === "agent_by_external_reference") {
+      lookups++;
       return args.external_reference.key.public_key_hex === solanaKeyHex(AGENT)
-        ? { token_id: "7", token_address: badge, owner_account: "4mX6mBtX2FUgoW8hMio2hcjZsh57hcPG2gN9vTi71bYrb5FoTj", agent_uri: "https://api.afriradar.com/a.json", status: "Active" }
+        ? { token_id: "1189", token_address: badge, owner_account: "4mX6mBtX2FUgoW8hMio2hcjZsh57hcPG2gN9vTi71bYrb5FoTj", agent_uri: "https://api.afriradar.com/a.json", status: "Active" }
         : null;
     }
-    if (tool === "verify_agent_card") return { match: true };
+    if (tool === "check_badge") return { agent_uri: "https://api.afriradar.com/a.json", on_chain: { agent_uri: "https://api.afriradar.com/a.json" }, checks: { on_chain_agent_found: true, status_active: true, card_fetched: true, hash_matches_on_chain: true, token_address_matches: true, contracts_match: true, owner_matches: true }, badge_valid: true, issues: [] };
+    if (tool === "owner_of_key") return { owner: "4mX6mBtX2FUgoW8hMio2hcjZsh57hcPG2gN9vTi71bYrb5FoTj", status: "Active" };
     return null;
   };
   let ccd: Awaited<ReturnType<typeof createApp>>;
@@ -399,8 +402,27 @@ describe("Concordium agents", () => {
     await get(`/v1/agents/${AGENT}?network=mainnet`);
     await get(`/v1/agents/${STRANGER}?network=mainnet`);
     const rows = (await get("/v1/payments?network=mainnet")).body.recent as { tx: string; agent: unknown }[];
-    expect(rows.find((r) => r.tx === "ag1")?.agent).toEqual({ verified: true, badge, check: `/v1/agents/${AGENT}?network=mainnet` });
+    expect(rows.find((r) => r.tx === "ag1")?.agent).toEqual({ verified: true, badge, checkedAt: NOW.toISOString(), check: `/v1/agents/${AGENT}?network=mainnet` });
     expect(rows.find((r) => r.tx === "st1")?.agent).toBeNull();
+    // A check older than a day no longer shows: a revoked agent that never pays again loses its badge.
+    await db.run("UPDATE agent_checks SET checked_at = ? WHERE wallet = ?", new Date(NOW.getTime() - 25 * 3600_000).toISOString(), AGENT);
+    const stale = (await get("/v1/payments?network=mainnet")).body.recent as { tx: string; agent: unknown }[];
+    expect(stale.find((r) => r.tx === "ag1")?.agent).toBeNull();
+    await db.run("UPDATE agent_checks SET checked_at = ? WHERE wallet = ?", NOW.toISOString(), AGENT);
+  });
+
+  it("an unverified ask naming a wallet stores nothing and looks it up at most the hourly allowance per visitor", async () => {
+    const from = "198.51.100.23";
+    const forged = () => get(PRODUCTS.ask.path, {
+      method: "POST",
+      headers: { "content-type": "application/json", "cf-connecting-ip": from, "PAYMENT-SIGNATURE": header, [AGENT_WALLET_HEADER]: STRANGER },
+      body: JSON.stringify({ question: "What is the best fund?" }),
+    });
+    await db.run("DELETE FROM agent_checks WHERE wallet = ?", STRANGER);
+    const before = lookups;
+    for (let i = 0; i < AGENT_CHECKS_PER_HOUR + 5; i++) await forged();
+    expect(lookups - before).toBe(AGENT_CHECKS_PER_HOUR);
+    expect(await db.first("SELECT 1 AS x FROM agent_checks WHERE wallet = ?", STRANGER)).toBeNull();
   });
 
   it("gives a verified agent that names its wallet the agents' mainnet cap, counted per badge", async () => {

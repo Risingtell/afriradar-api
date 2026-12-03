@@ -59,10 +59,15 @@ export const AFRIRADAR_AGENTS: Record<AfriradarAgent["id"], AfriradarAgent> = {
   },
 };
 
-/** The agent's card, as the exact bytes served and hashed. Same layout as the registry's build_agent_card. */
+/**
+ * The agent's card, as the exact bytes served and hashed. Byte for byte what the registry's
+ * build_agent_badge returns for this card (checked against the live service on 3 Dec 2026, before and after
+ * a token id), so Concordium's badge check finds it well-formed and conformant.
+ */
 export function agentCard(agent: AfriradarAgent, net: ConcordiumNet = CONCORDIUM_NET): string {
   const c = CONCORDIUM[net];
   const chain = CCD_CHAIN[net];
+  const registry = `${chain}:${c.cis8004.index}.${c.cis8004.subindex}`;
   const skills = agent.id === "seller"
     ? Object.entries(PRODUCTS).map(([id, p]) => ({
       id,
@@ -93,26 +98,25 @@ export function agentCard(agent: AfriradarAgent, net: ConcordiumNet = CONCORDIUM
           description: "Verified by Concordium badge — on-chain agent identity in a CIS-8004 registry",
           required: false,
           params: {
-            tokenAddress: agent.badge,
-            tokenId: agent.tokenId,
+            tokenAddress: agent.badge ? `${chain}/cis-2:${agent.badge}` : null,
             owner: { account: `${chain}:${OWNER}` },
             agentWallet: `${chain}:${OWNER}`,
-            externalKey: { namespace: agent.solanaNetwork, keyType: "ed25519", address: agent.wallet, registry: `${chain}:${c.cis8.index}.${c.cis8.subindex}` },
-            contracts: { cis8004: `${chain}:${c.cis8004.index}.${c.cis8004.subindex}`, cis8: `${chain}:${c.cis8.index}.${c.cis8.subindex}` },
+            contracts: { cis8004: registry, cis8: `${chain}:${c.cis8.index}.${c.cis8.subindex}` },
             verify: "Resolve tokenAddress via CIS-8004 agent_of; confirm owner + status=Active + card SHA-256 == metadata_hash.",
             verification: {
               service: "Concordium Agent Registry",
               verifyUrl: `https://agent-registry-mcp.concordium.com/v1/badge-check/${agent.badge ?? OWNER}`,
               mcp: "https://agent-registry-mcp.concordium.com/mcp",
-              afriradar: `https://api.afriradar.com/v1/agents/${agent.wallet}?network=${agent.solanaNetwork === MAINNET ? "mainnet" : "devnet"}`,
               docs: "https://docs.concordium.com/en/mainnet/technical-reference/agent-registry/concordium-badge.html",
             },
           },
         },
       ],
     },
+    // ERC-8004 discoverability, once the agent NFT exists.
+    ...(agent.tokenId ? { registrations: [{ agentId: Number(agent.tokenId), agentRegistry: registry }] } : {}),
   };
-  return JSON.stringify(card, null, 2) + "\n";
+  return JSON.stringify(card, null, 2);
 }
 
 export async function sha256Hex(text: string): Promise<string> {

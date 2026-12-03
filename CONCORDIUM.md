@@ -27,7 +27,15 @@ Concordium's Agent Registry gives a Solana wallet an owner and a record anyone c
 
 1. **The wallet is bound to a Concordium account (CIS-8).** The wallet signs Concordium's canonical bytes with its own ed25519 key, and the CIS-8 contract checks that signature on chain before it records the binding. Only the holder of the Solana key can create it, and only the named Concordium account can submit it.
 2. **The agent is registered (CIS-8004).** The owner mints the agent's badge, an NFT whose external reference is the bound Solana key, and which anchors the SHA-256 of the agent's public Agent Card.
-3. **AfriRadar checks all of it when a wallet pays.** A paying wallet counts as a verified agent only when the binding exists, the agent is `Active`, and the card served today still hashes to the value on chain. A revoked agent stops counting within the hour.
+3. **AfriRadar checks all of it when a wallet pays.** Registered is not the same as verified. A paying wallet counts as a verified agent only when all five checks that Concordium's team set out for verifiers in this hackathon's Workshop 6 pass, and a revoked agent stops counting within the hour:
+
+| Check | What AfriRadar requires |
+|---|---|
+| 1. Trusted registry | The badge the registry returns decodes, in AfriRadar's own code, to the pinned CIS-8004 contract (`12802,0` on testnet) and to the agent's own token id; and the card names that badge and the trusted contracts. |
+| 2. Active | The agent's status on chain is `Active`. |
+| 3. Same URL | The card was fetched from the URL anchored on chain. |
+| 4. Same bytes | The card served today hashes (SHA-256) to the value anchored on chain. |
+| 5. Same owner | The card names the on-chain owner (Concordium's badge check), and that same account holds the wallet's CIS-8 binding. That second comparison is AfriRadar's own and alias-safe (first 29 bytes), because every account has 16,777,216 address aliases. |
 
 ```mermaid
 sequenceDiagram
@@ -38,8 +46,9 @@ sequenceDiagram
     A->>R: POST /v1/ask, X-Concordium-Agent-Wallet: <wallet>
     R->>C: agent_by_external_reference(Cis8 key of <wallet>)
     C-->>R: badge, owner, status Active
-    R->>C: verify_agent_card(token id)
-    C-->>R: served card SHA-256 == on-chain hash
+    R->>C: check_badge(badge), owner_of_key(Cis8 key)
+    C-->>R: card fetched from on-chain URL, SHA-256 == on-chain hash, owners
+    R->>R: badge decodes to the trusted registry? binding owner == agent owner (alias-safe)?
     R-->>A: 402 with the agents' allowance
     A->>R: x402 payment signed by <wallet>
     R->>R: signer == named wallet? (else refuse, nothing charged)
@@ -53,7 +62,7 @@ sequenceDiagram
 | | Any visitor | Verified Concordium agent |
 |---|---|---|
 | Paid questions on Solana mainnet | 30 an hour per visitor | 300 an hour, per badge and visitor |
-| Public ledger | wallet address | wallet address and badge, with a link to check it |
+| Public ledger | wallet address | wallet address and badge while its last check passed within a day, with a link to check it again |
 | How it is earned | nothing to do | name the wallet in `X-Concordium-Agent-Wallet` and pay from it |
 
 The claim is held to account at payment time. After x402 verifies the payment and before anything settles, AfriRadar compares the wallet that actually signed it with the wallet the buyer named. If they differ, the request is refused and nothing is charged. A stranger who names someone else's verified wallet uses up only their own allowance.
@@ -78,7 +87,7 @@ Each card is served byte for byte, so anyone can fetch it, hash it and compare w
 | CIS-8004 `setAgentURI` | Pins each card once it carries its badge. |
 | CIS-8004 `agent_of` status and metadata hash | Every verification (`src/concordium/registry.ts`). |
 | Verified by Concordium badge, A2A extension `concordium-badge/v1` | In both Agent Cards, with `x402Support: true`. |
-| Agent Registry MCP service | Every read (`agent_by_external_reference`, `verify_agent_card`, `owner_of_key`) and every transaction builder (`build_cis8_register`, `build_register`, `build_set_agent_uri`). It holds no keys. |
+| Agent Registry MCP service | Every read (`agent_by_external_reference`, `check_badge`, `owner_of_key`, `verify_agent_card`) and every transaction builder (`build_cis8_register`, `build_register`, `build_set_agent_uri`). It holds no keys. AfriRadar's Agent Cards are byte for byte what its `build_agent_badge` produces, so `check_badge` finds them well-formed. |
 | Concordium Browser Wallet | Signs and sends each registry call, with the contracts' embedded schemas so the wallet can show what it signs. Encoding the service's parameters with those schemas gives byte for byte the service's own `parameter_hex` for all three calls. |
 | x402 | Payments stay on Solana; Concordium decides who the payer is and what it may do. |
 
@@ -102,10 +111,15 @@ Or open the [registration page](https://api.afriradar.com/concordium): it reads 
 
 ## Tests
 
-`npm test` runs the whole API suite (139 tests). The Concordium tests are in `test/concordium.test.ts` and `test/app.test.ts`, named after what they defend, for example:
+`npm test` runs the whole API suite (238 tests). The Concordium tests are in `test/concordium.test.ts` and `test/app.test.ts`, named after what they defend, for example:
 
-- `verifies only an Active agent whose card matches its on-chain hash`
-- `does not verify a wallet with no agent, a revoked agent, or a card that changed`
+- `verifies only when all five checks pass, asking for the badge verdict and the wallet's binding`
+- `check 1, trusted registry: refuses a badge from another contract, or one naming another token`
+- `checks 2 to 4: Active, the card fetched from the on-chain URL, and the same bytes`
+- `check 5, same owner: the card's owner, the agent's owner and the wallet's binding must be one account`
+- `compares Concordium accounts alias-safe and decodes badges to their contract and token`
+- `keeps no lookup that could not finish, whichever call failed, and verifies once it can`
+- `an unverified ask naming a wallet stores nothing and looks it up at most the hourly allowance per visitor`
 - `never verifies when the registry cannot be read, and never throws`
 - `picks up a revocation within the hour after it happens`
 - `refuses, before any charge, a payment signed by a different wallet than the one named`
@@ -116,13 +130,13 @@ Or open the [registration page](https://api.afriradar.com/concordium): it reads 
 
 ## How it is built
 
-- `src/concordium/registry.ts`: the lookup. A Solana address is its ed25519 key; the registry is asked for the agent whose `Cis8` external reference is that key, then for its card check. Results are kept for an hour; a failed lookup never verifies and is never kept.
+- `src/concordium/registry.ts`: the lookup and the five checks. A Solana address is its ed25519 key; the registry is asked for the agent whose `Cis8` external reference is that key, then for its badge verdict and the key's binding. Concordium's `check_badge` verdict supplies the card checks; two parts are worked out here as well: decoding the badge to its contract and token id (Base58Check, LEB128, little-endian token id) and the alias-safe comparison of the binding's owner with the agent's owner. Results are kept for an hour. A lookup that could not finish (the registry or the card's host did not answer) never verifies and is never kept, so the next payment asks again.
 - `src/concordium/access.ts`: the agents' allowance and the check that the payment's signer is the named wallet.
 - `src/concordium/agents.ts`: AfriRadar's two agents and their Agent Cards.
 - `src/concordium/page.ts`, `src/concordium/schemas.ts`: the registration page and the registry contracts' schemas.
 - `src/app.ts`: `GET /v1/agents/:wallet`, badges in `/v1/payments`, the x402 hook that holds a named wallet to account, and the cards.
 
-The feature is a setting: `CONCORDIUM_AGENTS=testnet` (or `mainnet`) turns the checks on. The free check stores results only for wallets that have paid AfriRadar, and runs 60 times an hour per visitor, so it cannot be used to spend the database's write allowance or the registry service.
+The feature is a setting: `CONCORDIUM_AGENTS=testnet` (or `mainnet`) turns the checks on. The free check stores results only for wallets that have paid AfriRadar, and runs 60 times an hour per visitor. A question that names a wallet before its payment is verified stores nothing and counts against the same 60 lookups. So neither can be used to spend the database's write allowance or the registry service.
 
 ## Path to mainnet
 

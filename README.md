@@ -195,7 +195,7 @@ curl -i https://api.afriradar.com/v1/kenya/unit-trusts
 
 ```bash
 npm install
-npm test                 # 110 tests: data, Kenya, billing rules, facilitator storage, ledger, MCP, discovery, top-ups, SDK, chain verifier
+npm test                 # 238 tests: data, Kenya, billing rules, facilitator storage, ledger, MCP, discovery, top-ups, SDK, chain verifier
 npm run typecheck
 ```
 

@@ -27,7 +27,7 @@ import { monitorStatus } from "./monitor.js";
 import { capProof } from "./proof.js";
 import { readPayment, type ChainPayment } from "./reconcile.js";
 import { AGENT_WALLET_HEADER, claimMismatch, mainnetAskCap, VERIFIED_AGENT_ASKS_PER_HOUR } from "./concordium/access.js";
-import { agentCheck, CONCORDIUM, solanaKeyHex, type ConcordiumNet, type registryRpc } from "./concordium/registry.js";
+import { agentCheck, CONCORDIUM, LEDGER_BADGE_MS, solanaKeyHex, type ConcordiumNet, type registryRpc } from "./concordium/registry.js";
 import { AFRIRADAR_AGENTS, agentCard, OWNER, sha256Hex } from "./concordium/agents.js";
 import { AGENT_ROLES, registrationPage } from "./concordium/page.js";
 import { MODULE_SCHEMAS } from "./concordium/schemas.js";
@@ -120,7 +120,7 @@ export async function createApp(deps: Deps) {
   const chains = mainnet ? [CHAINS.devnet, CHAINS.mainnet] : [CHAINS.devnet];
   const readChainOn = (network: string | null | undefined) => (network === MAINNET && mainnet ? mainnet.readChain : deps.readChain);
   const agents = deps.agents;
-  const checkAgent = agents ? (wallet: string, network: string, store = true) => agentCheck(db, wallet, network, { rpc: agents.rpc, concordium: agents.concordium, now: now(), store }) : undefined;
+  const checkAgent = agents ? (wallet: string, network: string, store = true, budget?: () => Promise<boolean>) => agentCheck(db, wallet, network, { rpc: agents.rpc, concordium: agents.concordium, now: now(), store, budget }) : undefined;
   // AfriRadar never pays a customer's network fee on mainnet: each mainnet price includes the fee
   // of the transactions that payment causes, in USDC at the live SOL price. Devnet has no fee.
   const solUsd = mainnet?.solUsd ?? (async () => SOL_FALLBACK_USD);
@@ -411,11 +411,13 @@ export async function createApp(deps: Deps) {
     const want = c.req.query("network") ?? "devnet";
     if (want !== "all" && !chains.some((ch) => ch.id === want)) return c.json({ error: `network must be ${chains.map((ch) => ch.id).join(", ")} or all` }, 400);
     const only = want === "all" ? null : CHAINS[want as keyof typeof CHAINS].network;
+    // A payer's badge shows only while its last check passed within LEDGER_BADGE_MS, so a revoked agent
+    // stops showing as verified even if it never pays again.
     const rows = await db.all<Record<string, string>>(
-      `SELECT p.tx, p.network, p.route, p.scheme, p.amount, p.ceiling, p.payer, p.status, p.detail, p.created_at, a.verified AS agent_verified, a.badge AS agent_badge
-       FROM payments p LEFT JOIN agent_checks a ON a.wallet = p.payer AND a.solana_network = p.network
+      `SELECT p.tx, p.network, p.route, p.scheme, p.amount, p.ceiling, p.payer, p.status, p.detail, p.created_at, a.verified AS agent_verified, a.badge AS agent_badge, a.checked_at AS agent_checked_at
+       FROM payments p LEFT JOIN agent_checks a ON a.wallet = p.payer AND a.solana_network = p.network AND a.checked_at >= ?
        ${only ? "WHERE p.network = ?" : ""} ORDER BY p.created_at DESC, p.id LIMIT ? OFFSET ?`,
-      ...(only ? [only] : []), Math.min(Number(c.req.query("limit")) || 50, 200), Math.max(Number(c.req.query("offset")) || 0, 0),
+      new Date(now().getTime() - LEDGER_BADGE_MS).toISOString(), ...(only ? [only] : []), Math.min(Number(c.req.query("limit")) || 50, 200), Math.max(Number(c.req.query("offset")) || 0, 0),
     );
     const t = await ledgerTotals();
     return c.json({
@@ -424,7 +426,7 @@ export async function createApp(deps: Deps) {
       monitor: t.monitor,
       networks: t.networks,
       network: want,
-      recent: rows.map(({ agent_verified, agent_badge, ...r }) => ({ ...r, agent: Number(agent_verified) === 1 ? { verified: true, badge: agent_badge, check: `/v1/agents/${r.payer}?network=${chainOf(r.network).id}` } : null, chain: chainOf(r.network).id, usdc: Number(r.amount) / 1e6, monitor: r.detail === "monitor", demo: !!deps.demoSigner && r.payer === deps.demoSigner.address && r.detail !== "monitor", explorer: r.tx ? explorer(r.tx, r.network) : null })),
+      recent: rows.map(({ agent_verified, agent_badge, agent_checked_at, ...r }) => ({ ...r, agent: Number(agent_verified) === 1 ? { verified: true, badge: agent_badge, checkedAt: agent_checked_at, check: `/v1/agents/${r.payer}?network=${chainOf(r.network).id}` } : null, chain: chainOf(r.network).id, usdc: Number(r.amount) / 1e6, monitor: r.detail === "monitor", demo: !!deps.demoSigner && r.payer === deps.demoSigner.address && r.detail !== "monitor", explorer: r.tx ? explorer(r.tx, r.network) : null })),
       demoWallet: deps.demoSigner?.address ?? null,
       verify: `These rows are ${want === "all" ? "Solana devnet and mainnet" : chainOf(only).label} transactions (?network=${chains.map((ch) => ch.id).join("|")}|all). Recount them from the chain in your browser at https://api.afriradar.com/#ledger, or run \`npx afriradar verify\`.`,
     });
@@ -554,10 +556,15 @@ export async function createApp(deps: Deps) {
     const problem = questionProblem(String(body.question ?? ""));
     if (problem) return c.json({ error: `${problem}; you were not charged` }, 400);
     if (paidNetwork(paid) === MAINNET) {
+      // The payment is not verified yet, so the named wallet's lookup is free to the asker: it stores
+      // nothing (a real payment's settle does), and a registry call counts against the same per-visitor
+      // hourly allowance as the free agent check.
+      const ip = c.req.header("cf-connecting-ip") ?? "local";
+      const lookupAllowed = async () => (await bump(db, "agent-check", `ip:${ip}:${hourOf(now())}`, now())) <= AGENT_CHECKS_PER_HOUR;
       const cap = await mainnetAskCap({
-        db, now: now(), ip: c.req.header("cf-connecting-ip") ?? "local", visitorCap: MAINNET_ASKS_PER_HOUR,
+        db, now: now(), ip, visitorCap: MAINNET_ASKS_PER_HOUR,
         claimed: c.req.header(AGENT_WALLET_HEADER) ?? null,
-        check: checkAgent ? (wallet) => checkAgent(wallet, MAINNET) : undefined,
+        check: checkAgent ? (wallet) => checkAgent(wallet, MAINNET, false, lookupAllowed) : undefined,
       });
       if (!cap.ok) return c.json({ error: cap.error }, 429);
     }
