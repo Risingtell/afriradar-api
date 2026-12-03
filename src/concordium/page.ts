@@ -47,7 +47,7 @@ export function registrationPage(): string {
 <body>
 <main>
   <h1>AfriRadar agents on Concordium</h1>
-  <p class="soft">AfriRadar sells fund data to AI agents over x402 on Solana. Concordium's Agent Registry says who stands behind a Solana wallet: its key is bound to a Concordium account (CIS-8, checked on chain), and the agent holds a badge (a CIS-8004 NFT) whose Agent Card is anchored by its SHA-256. This page registers AfriRadar's own agents from the owner's Concordium Browser Wallet: the seller, the demo buyer on Solana devnet and on mainnet, and two test agents left incomplete on purpose, so anyone can see what a failed check says. It and shows anyone where each step stands, read live from Concordium ${net.network}.</p>
+  <p class="soft">AfriRadar sells fund data to AI agents over x402 on Solana. Concordium's Agent Registry says who stands behind a Solana wallet: its key is bound to a Concordium account (CIS-8, checked on chain), and the agent holds a badge (a CIS-8004 NFT) whose Agent Card is anchored by its SHA-256. This page registers AfriRadar's own agents from the owner's Concordium Browser Wallet: the seller, the demo buyer on Solana devnet and on mainnet, and two test agents left incomplete on purpose, so anyone can see what a failed check says. It also shows anyone where each step stands, read live from Concordium ${net.network}.</p>
   <div class="bar">
     <button id="connect">Connect Concordium wallet</button>
     <span id="who" class="soft">Not connected. Registering needs the owner account; reading needs nothing.</span>

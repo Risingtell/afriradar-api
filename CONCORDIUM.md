@@ -103,11 +103,11 @@ All were registered on Concordium testnet on 3 December 2026. Every transaction,
 
 | Concordium | Where in AfriRadar |
 |---|---|
-| CIS-8 `registerExternalKey`, scheme `solana-ed25519` | Both Solana wallets bound to the owner account. Signatures made offline from the key files by `scripts/concordium-sign.ts`; the public signatures are in `src/concordium/agents.ts` and checked by test. |
-| CIS-8004 `register` with a `Cis8` external reference | Both agents, from the registration page. |
+| CIS-8 `registerExternalKey`, scheme `solana-ed25519` | Every agent's Solana wallet bound to the owner account: five bindings (the seller, the demo buyer on devnet and on mainnet, two test agents). Signatures made offline from the key files by `scripts/concordium-sign.ts`; the public signatures are in `src/concordium/agents.ts` and checked by test. |
+| CIS-8004 `register` with a `Cis8` external reference | Four agents, from the registration page; the bound-only test agent stops before this step on purpose. |
 | CIS-8004 `setAgentURI` | Pins each card once it carries its badge. |
 | CIS-8004 `agent_of` status and metadata hash | Every verification (`src/concordium/registry.ts`). |
-| Verified by Concordium badge, A2A extension `concordium-badge/v1` | In both Agent Cards, with `x402Support: true`. |
+| Verified by Concordium badge, A2A extension `concordium-badge/v1` | In each registered agent's Agent Card, with `x402Support: true`. |
 | Agent Registry MCP service | Every read (`agent_by_external_reference`, `check_badge`, `owner_of_key`, `verify_agent_card`) and every transaction builder (`build_cis8_register`, `build_register`, `build_set_agent_uri`). It holds no keys. AfriRadar's Agent Cards are byte for byte what its `build_agent_badge` produces, so `check_badge` finds them well-formed. |
 | Concordium Browser Wallet | Signs and sends each registry call, with the contracts' embedded schemas so the wallet can show what it signs. Encoding the service's parameters with those schemas gives byte for byte the service's own `parameter_hex` for all three calls. |
 | x402 | Payments stay on Solana; Concordium decides who the payer is and what it may do. |
@@ -139,7 +139,7 @@ curl -s https://api.afriradar.com/agents/buyer.json | sha256sum
 curl -s "https://api.afriradar.com/v1/payments?limit=5"
 ```
 
-Or open the [registration page](https://api.afriradar.com/concordium): it reads both agents' binding, badge and card hash live from Concordium testnet, with no wallet needed to read.
+Or open the [registration page](https://api.afriradar.com/concordium): it reads every agent's binding, badge and card hash live from Concordium testnet, with no wallet needed to read.
 
 ## What a failed check says
 

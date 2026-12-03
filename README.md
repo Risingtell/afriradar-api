@@ -4,7 +4,7 @@
 
 - Check the agent behind any wallet, in the browser, no wallet needed: [api.afriradar.com/#agents](https://api.afriradar.com/#agents)
 - How it works, every check, every registry transaction: [CONCORDIUM.md](CONCORDIUM.md)
-- Both agents' registration, read live from Concordium testnet: [api.afriradar.com/concordium](https://api.afriradar.com/concordium)
+- Every agent's registration, read live from Concordium testnet: [api.afriradar.com/concordium](https://api.afriradar.com/concordium)
 - The registry on CCDExplorer: [contract 12802,0](https://ccdexplorer.io/testnet/contract/12802/0)
 
 African investment fund data, sold one request at a time over [x402](https://x402.org) on Solana. **Live on Solana mainnet for real USDC**, and on devnet with free test USDC for anyone who wants to try it without spending. A wallet pays a fraction of a cent in USDC and gets the data back with the Solana transaction that paid for it. There is no account, no API key and no subscription. An AI analyst answers plain-English questions and charges only for the data it reads, inside a spending cap the buyer sets on chain.
