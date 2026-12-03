@@ -482,13 +482,15 @@ export async function createApp(deps: Deps) {
   // registry anchors each card's SHA-256), the registration plan, and the page that walks through it.
   const cardResponse = (text: string) => new Response(text, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=300", "access-control-allow-origin": "*" } });
   app.get("/.well-known/agent-card.json", () => cardResponse(agentCard(AFRIRADAR_AGENTS.seller)));
-  app.get("/agents/buyer.json", () => cardResponse(agentCard(AFRIRADAR_AGENTS.buyer)));
+  for (const a of Object.values(AFRIRADAR_AGENTS)) {
+    if (a.id !== "seller") app.get(new URL(a.agentUri).pathname, () => cardResponse(agentCard(a)));
+  }
   app.get("/concordium/agents", async (c) => c.json({
     owner: OWNER,
     registry: CONCORDIUM.testnet,
     agents: await Promise.all(Object.values(AFRIRADAR_AGENTS).map(async (a) => ({
       id: a.id, name: a.name, role: AGENT_ROLES[a.id], agentUri: a.agentUri, cardSha256: await sha256Hex(agentCard(a)),
-      wallet: a.wallet, solanaNetwork: a.solanaNetwork, tokenId: a.tokenId, badge: a.badge,
+      wallet: a.wallet, solanaNetwork: a.solanaNetwork, tokenId: a.tokenId, badge: a.badge, stopsAfter: a.stopsAfter ?? null,
       externalKey: { namespace: a.solanaNetwork, key_type: "ed25519", public_key_hex: solanaKeyHex(a.wallet) },
       proof: a.cis8Signature ? { scheme: "solana-ed25519", signature_hex: a.cis8Signature } : null,
     }))),

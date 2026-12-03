@@ -1,25 +1,29 @@
-// AfriRadar's own two agents in the Concordium Agent Registry, and the Agent Cards the registry anchors.
+// AfriRadar's own agents in the Concordium Agent Registry, and the Agent Cards the registry anchors.
 //
 // - seller: AfriRadar itself. Its Solana wallet is the treasury every payment goes to, bound on Solana
 //   mainnet, so a buyer can check, before paying, that the payTo address belongs to a registered agent.
 // - buyer: the demo buyer that pays the API every hour (the monitor) on Solana devnet, so the public ledger
 //   shows a verified agent's payments around the clock.
+// - buyer-mainnet: the same wallet, registered for Solana mainnet, where the agent allowance applies.
+// - test-bound, test-changed-card: two test agents that fail the check on purpose, so anyone can see what a
+//   failure says: one is bound and never registered, the other's card changed after registering.
 //
-// The cards are served byte for byte from the API (/.well-known/agent-card.json, /agents/buyer.json): the
-// registry stores their SHA-256, and anyone can fetch, hash and compare. A card names its own badge only
+// The cards are served byte for byte from the API (/.well-known/agent-card.json for the seller, /agents/<id>.json
+// for the others): the registry stores their SHA-256, and anyone can fetch, hash and compare. A card names its own badge only
 // after the agent NFT exists, so registration takes two steps: register with the first card, then publish
 // the card with its tokenId and pin the new hash (setAgentURI). tokenId stays null until then.
 import { MAINNET, NETWORK, PRODUCTS, usd } from "../catalog.js";
 import { CONCORDIUM, type ConcordiumNet } from "./registry.js";
 
-/** The Concordium testnet account that owns both agents and signs their registry transactions. */
+/** The Concordium testnet account that owns every agent here and signs their registry transactions. */
 export const OWNER = "4mX6mBtX2FUgoW8hMio2hcjZsh57hcPG2gN9vTi71bYrb5FoTj";
 export const CONCORDIUM_NET: ConcordiumNet = "testnet";
 /** CAIP-2 ids of the Concordium networks, as cards name them. */
 const CCD_CHAIN = { testnet: "ccd:4221332d34e1694168c2a0c0b3fd0f27", mainnet: "ccd:9dd9ca4d19e9393877d2c44b70f89acb" } as const;
 
+export type AgentId = "seller" | "buyer" | "buyer-mainnet" | "test-bound" | "test-changed-card";
 export type AfriradarAgent = {
-  id: "seller" | "buyer";
+  id: AgentId;
   name: string;
   description: string;
   agentUri: string;
@@ -32,9 +36,11 @@ export type AfriradarAgent = {
   tokenId: string | null;
   /** Its badge (token address) once registered. */
   badge: string | null;
+  /** A test agent left incomplete on purpose: the last registration step it takes, and why. */
+  stopsAfter?: { step: 1 | 2; why: string };
 };
 
-export const AFRIRADAR_AGENTS: Record<AfriradarAgent["id"], AfriradarAgent> = {
+export const AFRIRADAR_AGENTS: Record<AgentId, AfriradarAgent> = {
   seller: {
     id: "seller",
     name: "AfriRadar Data API",
@@ -59,6 +65,41 @@ export const AFRIRADAR_AGENTS: Record<AfriradarAgent["id"], AfriradarAgent> = {
     tokenId: "1709",
     badge: "JyP9X9mzUsmUZnQoYUytX",
   },
+  "buyer-mainnet": {
+    id: "buyer-mainnet",
+    name: "AfriRadar demo buyer on Solana mainnet",
+    description: "The AfriRadar demo buyer's wallet, registered for Solana mainnet, where AfriRadar limits questions per hour: a verified agent that names this wallet may ask 300 mainnet questions an hour instead of 30.",
+    agentUri: "https://api.afriradar.com/agents/buyer-mainnet.json",
+    wallet: "2VJtvNGAYZiFAejH4nVWDmw2pjoFtgEQsVFsAV2LpXTK",
+    solanaNetwork: MAINNET,
+    cis8Signature: "7003332256ab1977114087ab3eb2300f1c477d8b8de539d121a21ebd0c3c9202edaf26ef931713510dfa0b9ecbbf10fa999f9c7328b2432c6fdad8c07669a109",
+    tokenId: null,
+    badge: null,
+  },
+  "test-bound": {
+    id: "test-bound",
+    name: "AfriRadar test agent: bound, no badge",
+    description: "A test agent that fails AfriRadar's agent check on purpose: its Solana wallet is bound to a Concordium account (CIS-8), but no agent is registered for it.",
+    agentUri: "https://api.afriradar.com/agents/test-bound.json",
+    wallet: "HesEzhNyj2f6RaKwUVZkb31VC7DFKsV8kuT6Coif6gwY",
+    solanaNetwork: NETWORK,
+    cis8Signature: "d7a850019404fd8419cd84f001fea6f569a5debc1b34441afcc1f982bffb4b3ad3654d4b7552bc3a4a9fcd0a03842fcca07193a679a4511e41be7918d1fe7e08",
+    tokenId: null,
+    badge: null,
+    stopsAfter: { step: 1, why: "this test agent shows what a bound wallet with no badge looks like." },
+  },
+  "test-changed-card": {
+    id: "test-changed-card",
+    name: "AfriRadar test agent: card changed after registering",
+    description: "A test agent that fails AfriRadar's agent check on purpose: it was registered with its first card, the card was then changed to name its badge, and the new card's hash was never pinned.",
+    agentUri: "https://api.afriradar.com/agents/test-changed-card.json",
+    wallet: "DhYK9ab73nHUcA1rqhf5RPvHZBVEL3eE9gkCRwEhNUtx",
+    solanaNetwork: NETWORK,
+    cis8Signature: "0fecacf06cf189c789b044d2f1aa8d9a5e70f3e322a20590b4a7dc335d33a4eb7fb2e44de7df9a32b44ddae8072c65f71d041f2a32adbc899cd755f8767dcb09",
+    tokenId: null,
+    badge: null,
+    stopsAfter: { step: 2, why: "the served card stays different from the hash on chain, so this test agent fails the same-bytes check." },
+  },
 };
 
 /**
@@ -78,7 +119,9 @@ export function agentCard(agent: AfriradarAgent, net: ConcordiumNet = CONCORDIUM
       tags: ["x402", "solana", "usdc", p.scheme],
       examples: [p.example],
     }))
-    : [{ id: "buy-fund-data", name: "Buy AfriRadar fund data", description: "Pays for /v1/funds and /v1/ask over x402 on Solana devnet, on a schedule.", tags: ["x402", "solana", "buyer"], examples: ["GET https://api.afriradar.com/v1/funds/money-market/stanbic-ibtc-money-market-fund"] }];
+    : agent.stopsAfter
+      ? [{ id: "fail-on-purpose", name: "Fail AfriRadar's agent check on purpose", description: "A test agent: checking its wallet shows how AfriRadar reports a failed Concordium agent check.", tags: ["test", "concordium"], examples: [`GET https://api.afriradar.com/v1/agents/${agent.wallet}?network=devnet`] }]
+      : [{ id: "buy-fund-data", name: "Buy AfriRadar fund data", description: agent.id === "buyer-mainnet" ? "Buys AfriRadar fund data over x402 on Solana mainnet, naming this wallet as a verified Concordium agent." : "Pays for /v1/funds and /v1/ask over x402 on Solana devnet, on a schedule.", tags: ["x402", "solana", "buyer"], examples: ["GET https://api.afriradar.com/v1/funds/money-market/stanbic-ibtc-money-market-fund"] }];
   const card = {
     name: agent.name,
     description: agent.description,

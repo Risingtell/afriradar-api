@@ -2,7 +2,7 @@
 // Wallet. The page asks Concordium's registry service to build each call (it holds no keys), and the wallet
 // signs and sends it; nothing secret ever reaches this page or this server. Each step's status is read back
 // from the chain, so the page also shows anyone where registration stands.
-import { OWNER } from "./agents.js";
+import { type AgentId, OWNER } from "./agents.js";
 import { CONCORDIUM } from "./registry.js";
 
 export function registrationPage(): string {
@@ -13,7 +13,7 @@ export function registrationPage(): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AfriRadar agents on Concordium</title>
-<meta name="description" content="AfriRadar's seller and buyer agents in the Concordium Agent Registry: the Solana wallets bound to a verified Concordium account, the badges, and the Agent Cards anchored on chain.">
+<meta name="description" content="AfriRadar's agents in the Concordium Agent Registry: its seller, its demo buyer on two Solana networks, and two test agents that fail on purpose. The Solana wallets bound to a Concordium account, the badges, and the Agent Cards anchored on chain.">
 <style>
   :root { --bg: #f6f4ef; --ink: #14181f; --soft: #5b6472; --line: #dcd7cc; --card: #fff; --ok: #137a4b; --bad: #b42318; --accent: #0b5cad; }
   @media (prefers-color-scheme: dark) { :root { --bg: #0f1318; --ink: #e8edf3; --soft: #9aa6b4; --line: #27303b; --card: #161c23; --ok: #4ccb8a; --bad: #ff7b72; --accent: #6cb4ff; } }
@@ -47,7 +47,7 @@ export function registrationPage(): string {
 <body>
 <main>
   <h1>AfriRadar agents on Concordium</h1>
-  <p class="soft">AfriRadar sells fund data to AI agents over x402 on Solana. Concordium's Agent Registry says who stands behind a Solana wallet: its key is bound to a verified Concordium account (CIS-8, checked on chain), and the agent holds a badge (a CIS-8004 NFT) whose Agent Card is anchored by its SHA-256. This page registers AfriRadar's own two agents from the owner's Concordium Browser Wallet, and shows anyone where each step stands, read live from Concordium ${net.network}.</p>
+  <p class="soft">AfriRadar sells fund data to AI agents over x402 on Solana. Concordium's Agent Registry says who stands behind a Solana wallet: its key is bound to a Concordium account (CIS-8, checked on chain), and the agent holds a badge (a CIS-8004 NFT) whose Agent Card is anchored by its SHA-256. This page registers AfriRadar's own agents from the owner's Concordium Browser Wallet: the seller, the demo buyer on Solana devnet and on mainnet, and two test agents left incomplete on purpose, so anyone can see what a failed check says. It and shows anyone where each step stands, read live from Concordium ${net.network}.</p>
   <div class="bar">
     <button id="connect">Connect Concordium wallet</button>
     <span id="who" class="soft">Not connected. Registering needs the owner account; reading needs nothing.</span>
@@ -99,8 +99,9 @@ function stepRow(n, title, detail, state, action) {
 async function render() {
   plan = await (await fetch("/concordium/agents")).json();
   const blocks = [];
-  for (const a of plan.agents) {
-    const s = await status(a);
+  const statuses = await Promise.all(plan.agents.map((a) => status(a)));
+  for (const [i, a] of plan.agents.entries()) {
+    const s = statuses[i];
     a.status = s;
     const linked = s.owner === OWNER;
     const registered = !!s.rec;
@@ -108,11 +109,14 @@ async function render() {
     blocks.push('<section class="agent"><h2>' + esc(a.name) + '</h2><p class="soft">' + esc(a.role) + '</p><dl>' +
       "<dt>Solana wallet</dt><dd><code>" + esc(a.wallet) + "</code> (" + esc(a.solanaNetwork) + ")</dd>" +
       '<dt>Agent Card</dt><dd><a href="' + esc(a.agentUri) + '">' + esc(a.agentUri) + "</a><br><code>sha256 " + esc(a.cardSha256) + "</code></dd>" +
-      (registered ? "<dt>Badge</dt><dd><code>" + esc(s.rec.token_address) + "</code> (token " + esc(s.rec.token_id) + ", " + esc(s.rec.status) + ')<br><a href="https://agent-registry-mcp.concordium.com/v1/badge-check/' + esc(s.rec.token_address) + '">Concordium badge check</a> · <a href="/v1/agents/' + esc(a.wallet) + "?network=" + (a.solanaNetwork.includes("5eykt") ? "mainnet" : "devnet") + '">AfriRadar check</a></dd>' : "") +
+      (registered ? "<dt>Badge</dt><dd><code>" + esc(s.rec.token_address) + "</code> (token " + esc(s.rec.token_id) + ", " + esc(s.rec.status) + ')<br><a href="https://agent-registry-mcp.concordium.com/v1/badge-check/' + esc(s.rec.token_address) + '">Concordium badge check</a></dd>' : "") +
+      '<dt>Check it</dt><dd><a href="/v1/agents/' + esc(a.wallet) + "?network=" + (a.solanaNetwork.includes("5eykt") ? "mainnet" : "devnet") + '">The verdict on this wallet, from AfriRadar</a></dd>' +
       "</dl>" +
       stepRow(1, "Bind the Solana wallet to the owner account", "CIS-8 <code>registerExternalKey</code>: the wallet's ed25519 signature over the canonical bytes, checked on chain. " + (linked ? "Bound to the owner." : s.owner ? "Bound to another account: " + esc(s.owner) : "Not bound yet."), linked ? "done" : "", a.id + ":bind") +
-      stepRow(2, "Register the agent", "CIS-8004 <code>register</code>: mints the badge with this card's URL and hash, and the bound wallet as its external reference. " + (registered ? "Registered as token " + esc(s.rec.token_id) + "." : linked ? "Ready." : "Needs step 1 first."), registered ? "done" : "", linked && !registered ? a.id + ":register" : (registered ? a.id + ":register" : "")) +
-      stepRow(3, "Pin the card that names its badge", "CIS-8004 <code>setAgentURI</code>: the card now carries its own token address, so its new SHA-256 is pinned on chain. " + (!registered ? "After step 2, once the server publishes the card with its token id." : pinned ? "The served card matches the on-chain hash." : a.tokenId ? "Ready: the served card's hash differs from the one on chain." : "Waiting for the server to publish the card with token " + esc(s.rec.token_id) + "."), pinned ? "done" : (s.card && s.card.match === false ? "bad" : ""), registered && a.tokenId && !pinned ? a.id + ":pin" : (pinned ? a.id + ":pin" : "")) +
+      (a.stopsAfter && a.stopsAfter.step < 2 ? stepRow(2, "Register the agent", "Left undone on purpose: " + esc(a.stopsAfter.why), "", "") :
+      stepRow(2, "Register the agent", "CIS-8004 <code>register</code>: mints the badge with this card's URL and hash, and the bound wallet as its external reference. " + (registered ? "Registered as token " + esc(s.rec.token_id) + "." : linked ? "Ready." : "Needs step 1 first."), registered ? "done" : "", linked && !registered ? a.id + ":register" : (registered ? a.id + ":register" : ""))) +
+      (a.stopsAfter && a.stopsAfter.step < 3 ? stepRow(3, "Pin the card that names its badge", "Left undone on purpose: " + esc(a.stopsAfter.why) + (s.card && s.card.match === false ? " The served card does not match the hash on chain." : ""), s.card && s.card.match === false ? "bad" : "", "") :
+      stepRow(3, "Pin the card that names its badge", "CIS-8004 <code>setAgentURI</code>: the card now carries its own token address, so its new SHA-256 is pinned on chain. " + (!registered ? "After step 2, once the server publishes the card with its token id." : pinned ? "The served card matches the on-chain hash." : a.tokenId ? "Ready: the served card's hash differs from the one on chain." : "Waiting for the server to publish the card with token " + esc(s.rec.token_id) + "."), pinned ? "done" : (s.card && s.card.match === false ? "bad" : ""), registered && a.tokenId && !pinned ? a.id + ":pin" : (pinned ? a.id + ":pin" : ""))) +
       "</section>");
   }
   $("agents").innerHTML = blocks.join("");
@@ -177,7 +181,10 @@ render().catch((e) => { $("agents").innerHTML = '<p class="msg bad">Could not re
 `;
 }
 
-export const AGENT_ROLES: Record<string, string> = {
+export const AGENT_ROLES: Record<AgentId, string> = {
   seller: "AfriRadar itself. Its Solana wallet is the treasury every payment goes to, so a buyer can check the payTo address before paying.",
   buyer: "The demo buyer that pays the API every hour. Its payments show its badge in the public ledger.",
+  "buyer-mainnet": "The same demo buyer's wallet, registered for Solana mainnet, where the agent allowance applies: named in a mainnet question, it may ask 300 an hour instead of 30.",
+  "test-bound": "A test agent that fails on purpose: its wallet is bound to the owner account, and no agent is registered for it.",
+  "test-changed-card": "A test agent that fails on purpose: registered with its first card, then served a card that names its badge without pinning the new hash, so the card no longer matches the chain.",
 };

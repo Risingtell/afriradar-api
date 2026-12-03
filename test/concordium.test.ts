@@ -295,10 +295,14 @@ describe("AfriRadar's own agents", () => {
   });
 
   it("names, for each registered agent, a badge from the trusted registry with that agent's own token id", async () => {
-    for (const a of Object.values(AFRIRADAR_AGENTS)) {
+    const registered = Object.values(AFRIRADAR_AGENTS).filter((a) => a.tokenId !== null);
+    expect(registered.map((a) => a.id)).toEqual(expect.arrayContaining(["seller", "buyer"]));
+    for (const a of registered) {
       expect(a.badge).not.toBeNull();
       expect(await decodeBadge(a.badge!)).toEqual({ index: 12802, subindex: 0, tokenId: a.tokenId });
     }
+    // A badge without a token id, or the other way round, is a half-filled entry.
+    for (const a of Object.values(AFRIRADAR_AGENTS)) expect(a.badge === null).toBe(a.tokenId === null);
   });
 
   it("writes each card the same way every time, naming the testnet registry and the bound wallet", async () => {

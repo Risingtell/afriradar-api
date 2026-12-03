@@ -13,7 +13,8 @@ import { InMemoryPaymentChannelStorage, UptoSvmScheme as UptoFacilitator } from 
 import { AGENT_CHECKS_PER_HOUR, createApp, MAINNET_ASKS_PER_HOUR, MAX_BODY_BYTES } from "../src/app.js";
 import { AGENT_WALLET_HEADER, VERIFIED_AGENT_ASKS_PER_HOUR } from "../src/concordium/access.js";
 import { solanaKeyHex } from "../src/concordium/registry.js";
-import { sha256Hex } from "../src/concordium/agents.js";
+import { AFRIRADAR_AGENTS, sha256Hex } from "../src/concordium/agents.js";
+import { AGENT_ROLES } from "../src/concordium/page.js";
 import { MAINNET, NETWORK, PRODUCTS, USDC_DEVNET, USDC_MAINNET } from "../src/catalog.js";
 import { hourOf } from "../src/limits.js";
 import type { Db } from "../src/db.js";
@@ -487,6 +488,23 @@ describe("Concordium registration surface", () => {
       expect(a.proof.scheme).toBe("solana-ed25519");
     }
     expect(Object.keys(plan.schemas)).toEqual(["cis8004", "cis8"]);
+  });
+
+  it("states the mainnet buyer's allowance as the limits are, in its anchored card and its role", async () => {
+    // The card's text is hashed on chain: if a limit changes, this fails, and the card is re-pinned on purpose.
+    const texts = [AFRIRADAR_AGENTS["buyer-mainnet"].description, AGENT_ROLES["buyer-mainnet"]];
+    for (const t of texts) {
+      expect(t).toContain(`${VERIFIED_AGENT_ASKS_PER_HOUR} `);
+      expect(t).toContain(`instead of ${MAINNET_ASKS_PER_HOUR}`);
+    }
+  });
+
+  it("lists every agent with its role, and the test agents as left incomplete on purpose, saying why", async () => {
+    const plan = (await json("/concordium/agents")).body as { agents: { id: string; role: string; stopsAfter: { step: number; why: string } | null }[] };
+    for (const a of plan.agents) expect(a.role.length).toBeGreaterThan(20);
+    const stops = Object.fromEntries(plan.agents.map((a) => [a.id, a.stopsAfter?.step ?? null]));
+    expect(stops).toEqual({ seller: null, buyer: null, "buyer-mainnet": null, "test-bound": 1, "test-changed-card": 2 });
+    for (const a of plan.agents.filter((x) => x.stopsAfter)) expect(a.stopsAfter!.why).toMatch(/test agent/);
   });
 
   it("serves the registration page, loading pinned versions of Concordium's wallet libraries", async () => {
