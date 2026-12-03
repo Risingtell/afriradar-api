@@ -41,7 +41,7 @@ describe("a named agent wallet must be the payment's signer", () => {
     db = await loadedDb();
   });
 
-  type Verify = "valid" | "invalid" | "throws";
+  type Verify = "valid" | "invalid" | "throws" | "real";
   /** One paid request whose payment the facilitator's check says `payer` signed, or refuses, or throws on. */
   async function pay(kind: "data" | "question", o: { payer: string; named?: string; verify?: Verify; open?: string }) {
     const RPC = "http://127.0.0.1:9"; // nothing listens
@@ -53,9 +53,10 @@ describe("a named agent wallet must be the payment's signer", () => {
     const verifies: PaymentPayload[] = [];
     const settles: PaymentRequirements[] = [];
     const facilitator: FacilitatorClient = {
-      verify: async (p) => {
+      verify: async (p, r) => {
         verifies.push(p);
         if (o.verify === "throws") throw new Error("RPC down");
+        if (o.verify === "real") return real.verify(p, r);
         return o.verify === "invalid" ? { isValid: false, invalidReason: "network_fee_above_price", invalidMessage: "the fee is above the price", payer: "" } : { isValid: true, payer: o.payer };
       },
       settle: async (_p, r) => (settles.push(r), { success: false, errorReason: "not_in_this_test", transaction: "", network: r.network, payer: o.payer }),
@@ -95,7 +96,7 @@ describe("a named agent wallet must be the payment's signer", () => {
     expect(receipt).toMatchObject({ success: false, errorReason: "agent_wallet_mismatch", errorMessage: `the payment was signed by ${STRANGER}, not the agent named in ${AGENT_WALLET_HEADER}; you were not charged` });
   });
 
-  it("opens the channel when the named wallet signed the deposit, and checks nothing when no wallet is named", async () => {
+  it("reaches settle when the named wallet signed the deposit, and checks nothing when no wallet is named", async () => {
     const own = await pay("question", { payer: NAMED, named: NAMED });
     expect(own.settles).toHaveLength(1);
     expect(own.verifies).toHaveLength(1);
@@ -118,11 +119,22 @@ describe("a named agent wallet must be the payment's signer", () => {
     expect(none.settles).toHaveLength(0);
   });
 
-  it("fails closed: a check that throws refuses the question", async () => {
+  it("fails closed: a check that throws refuses the question, saying the agent could not be checked", async () => {
     const { res, settles, receipt } = await pay("question", { payer: NAMED, named: NAMED, verify: "throws" });
     expect(res.status).toBe(402);
     expect(settles).toHaveLength(0);
-    expect(receipt?.errorReason).toBe("agent_wallet_mismatch");
+    expect(receipt).toMatchObject({ errorReason: "agent_check_failed", errorMessage: expect.stringMatching(/could not be checked right now; you were not charged/) });
+  });
+
+  it("with the real facilitator's check, refuses a stranger-signed deposit that names the agent, and lets the agent's own reach settle", async () => {
+    const agent = await generateKeyPairSigner();
+    const stranger = await generateKeyPairSigner();
+    // Neither is a full channel open, so the real check refuses both without throwing; the signature decides.
+    const forged = await pay("question", { payer: agent.address, named: agent.address, verify: "real", open: await signedTx(stranger) });
+    expect(forged.settles).toHaveLength(0);
+    expect(forged.receipt?.errorReason).toBe("agent_wallet_mismatch");
+    const own = await pay("question", { payer: agent.address, named: agent.address, verify: "real", open: await signedTx(agent) });
+    expect(own.settles).toHaveLength(1);
   });
 
   it("refuses a data request paid from another wallet before anything settles, and keeps another refusal's own reason", async () => {

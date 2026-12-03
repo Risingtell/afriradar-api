@@ -6,7 +6,7 @@
 // the payment with the fresh wallet. AfriRadar refuses it before the question's payment channel opens,
 // so the balance is the same before and after. The faucet gives each visitor 3 tries a day. Exits 0 only
 // when the refusal is this one (agent_wallet_mismatch) and the balance did not move.
-import { address, createSolanaRpc, generateKeyPairSigner } from "@solana/kit";
+import { address, createSolanaRpc, generateKeyPairSigner, isSolanaError, SOLANA_ERROR__JSON_RPC__INVALID_PARAMS } from "@solana/kit";
 import { findAssociatedTokenPda, TOKEN_PROGRAM_ADDRESS } from "@solana-program/token";
 import { x402Client } from "@x402/core/client";
 import { ExactSvmScheme } from "@x402/svm/exact/client";
@@ -31,7 +31,7 @@ async function balance(owner: string): Promise<bigint> {
     try {
       return BigInt((await rpc.getTokenAccountBalance(ata, { commitment: "confirmed" }).send()).value.amount);
     } catch (e) {
-      if (/could not find account/i.test(JSON.stringify(e, Object.getOwnPropertyNames(e ?? {})))) return 0n; // no USDC account yet
+      if (isSolanaError(e, SOLANA_ERROR__JSON_RPC__INVALID_PARAMS)) return 0n; // "could not find account": no USDC account yet
       if (attempt === 4) throw new Error(`could not read the balance of ${owner}: ${(e as Error).message}`);
       await sleep(1500);
     }
@@ -46,7 +46,7 @@ console.log(`which is                ${check.verified ? `a verified Concordium a
 
 const faucet = await fetch(`${BASE}/demo/faucet`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: stranger.address }) });
 if (!faucet.ok) {
-  console.error(`the faucet said ${faucet.status}: ${JSON.stringify(await faucet.json())}`);
+  console.error(`the faucet said ${faucet.status}: ${(await faucet.text()).slice(0, 300)}`);
   process.exit(1);
 }
 let before = 0n;

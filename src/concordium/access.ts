@@ -44,8 +44,8 @@ export async function mainnetAskCap(opts: {
 }
 
 /**
- * After the payment is verified and before anything settles: the wallet that signed the payment must be the
- * one the buyer named. Returns the reason to refuse, or null to go on.
+ * Before anything settles (for a question, before its payment channel opens): the wallet that signed the
+ * payment must be the one the buyer named. Returns the reason to refuse, or null to go on.
  */
 export function claimMismatch(claimed: string | null | undefined, payer: string | null | undefined): string | null {
   if (!claimed) return null;

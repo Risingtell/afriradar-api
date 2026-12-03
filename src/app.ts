@@ -108,6 +108,15 @@ export type Pricer = (network: string, scheme: FeeKind, listMicro: number) => Pr
 const claimedWallet = (transport: unknown): string | null =>
   (transport as { request?: { adapter?: { getHeader(name: string): string | undefined } } } | undefined)?.request?.adapter?.getHeader(AGENT_WALLET_HEADER) ?? null;
 
+/**
+ * A named-wallet check that could not run (a facilitator or RPC fault): refused, never waved through, and
+ * logged, so a fault that refuses every named agent shows up in `wrangler tail`.
+ */
+function agentCheckFailed(e: unknown) {
+  console.warn(JSON.stringify({ agentCheck: "failed", error: e instanceof Error ? e.message.slice(0, 300) : String(e).slice(0, 300) }));
+  return { abort: true as const, reason: "agent_check_failed", message: `the agent named in ${AGENT_WALLET_HEADER} could not be checked right now; you were not charged, try again` };
+}
+
 const pathOf = (url: string | undefined) => {
   try {
     if (url && !/^https?:/.test(url)) return url; // mcp://tool/<name> for paid MCP tool calls
@@ -253,16 +262,18 @@ export async function createApp(deps: Deps) {
         if (!ctx.result.isValid) return;
         const reason = claimMismatch(claimedWallet(ctx.transportContext), ctx.result.payer ?? null);
         if (reason) return { abort: true as const, reason: "agent_wallet_mismatch", message: reason };
-      } catch {
-        return { abort: true as const, reason: "agent_wallet_mismatch", message: claimMismatch("?", null) ?? "" };
+      } catch (e) {
+        return agentCheckFailed(e);
       }
     })
     // A question pays through a payment channel, which x402 opens before the handler with no verify step,
     // so the hook above never sees it. Before the channel opens, the facilitator's own check of the
-    // deposit (which sends nothing) says which wallet signs it. A deposit that fails that check (a fee
-    // too high, an expired resend of a pending deposit) goes on to settle like anyone's, which refuses it
-    // with the real reason or recovers the pending one, but only when the named wallet itself signed its
-    // channel-open transaction: the payload's "from" alone is not proof, as a pending recovery trusts it.
+    // deposit (which sends nothing, and checks the depositor's signature) says which wallet signs it. A
+    // deposit that fails that check (a fee too high, an expired resend of a pending deposit) goes on to
+    // settle like anyone's, which refuses it with the real reason or recovers the pending one, but only
+    // when the named wallet itself signed its channel-open transaction: the payload's "from" alone is not
+    // proof. (A pending recovery is keyed by the open transaction alone, inside the facilitator, so a
+    // replay of an agent's own still-pending open is that library's to bind to the original request.)
     .onBeforeSettle(async (ctx) => {
       if (ctx.phase !== "before-handler") return;
       try {
@@ -272,8 +283,8 @@ export async function createApp(deps: Deps) {
         if (!verdict.isValid && (await signedBy((ctx.paymentPayload.payload as { openTransaction?: unknown } | undefined)?.openTransaction, claimed))) return;
         const reason = claimMismatch(claimed, verdict.isValid ? verdict.payer || null : null);
         if (reason) return { abort: true as const, reason: "agent_wallet_mismatch", message: reason };
-      } catch {
-        return { abort: true as const, reason: "agent_wallet_mismatch", message: claimMismatch("?", null) ?? "" };
+      } catch (e) {
+        return agentCheckFailed(e);
       }
     })
     // A "settlement_pending" answer means the transaction was broadcast but its confirmation was

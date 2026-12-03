@@ -159,7 +159,7 @@ A check that fails says which part failed, in the `reason` field of `/v1/agents/
 
 ## Tests
 
-`npm test` runs the whole API suite (250 tests). The Concordium tests are in `test/concordium.test.ts`, `test/agentwallet.test.ts` and `test/app.test.ts`, named after what they defend, for example:
+`npm test` runs the whole API suite (251 tests). The Concordium tests are in `test/concordium.test.ts`, `test/agentwallet.test.ts` and `test/app.test.ts`, named after what they defend, for example:
 
 - `verifies only when all five checks pass, asking for the badge verdict and the wallet's binding`
 - `says which half is missing when no agent is registered: the binding, or the badge`
@@ -174,7 +174,7 @@ A check that fails says which part failed, in the `reason` field of `/v1/agents/
 - `refuses, before any charge, a payment signed by a different wallet than the one named`
 - `refuses a question paid from another wallet before its channel opens, saying who signed`
 - `lets a deposit that fails the check reach settle, for its real reason or a pending recovery, only when the named wallet signed it`
-- `fails closed: a check that throws refuses the question`
+- `fails closed: a check that throws refuses the question, saying the agent could not be checked`
 - `holds a valid solana-ed25519 signature from each wallet over its CIS-8 canonical bytes`
 - `serves each Agent Card byte for byte, and the plan names that exact card's hash`
 - `writes nothing for a wallet that never paid here, and limits checks per visitor`
@@ -184,9 +184,9 @@ A check that fails says which part failed, in the `reason` field of `/v1/agents/
 
 - `src/concordium/registry.ts`: the lookup and the five checks. A Solana address is its ed25519 key; the registry is asked for the agent whose `Cis8` external reference is that key, then for its badge verdict and the key's binding. Concordium's `check_badge` verdict supplies the card checks; two parts are worked out here as well: decoding the badge to its contract and token id (Base58Check, LEB128, little-endian token id) and the alias-safe comparison of the binding's owner with the agent's owner. Results are kept for an hour. A lookup that could not finish (the registry or the card's host did not answer) never verifies and is never kept, so the next payment asks again.
 - `src/concordium/access.ts`: the agents' allowance and the check that the payment's signer is the named wallet.
-- `src/concordium/agents.ts`: AfriRadar's two agents and their Agent Cards.
+- `src/concordium/agents.ts`: AfriRadar's five agents and their Agent Cards.
 - `src/concordium/page.ts`, `src/concordium/schemas.ts`: the registration page and the registry contracts' schemas.
-- `src/app.ts`: `GET /v1/agents/:wallet`, badges in `/v1/payments`, the x402 hook that holds a named wallet to account, and the cards.
+- `src/app.ts`: `GET /v1/agents/:wallet`, badges in `/v1/payments`, the x402 hooks that hold a named wallet to account (a data request after x402 verifies it, a question before its payment channel opens), and the cards.
 
 The feature is a setting: `CONCORDIUM_AGENTS=testnet` (or `mainnet`) turns the checks on. The free check stores results only for wallets that have paid AfriRadar, and runs 60 times an hour per visitor. A question that names a wallet before its payment is verified stores nothing and counts against the same 60 lookups. So neither can be used to spend the database's write allowance or the registry service.
 
