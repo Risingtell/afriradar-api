@@ -73,8 +73,9 @@ export const AFRIRADAR_AGENTS: Record<AgentId, AfriradarAgent> = {
     wallet: "2VJtvNGAYZiFAejH4nVWDmw2pjoFtgEQsVFsAV2LpXTK",
     solanaNetwork: MAINNET,
     cis8Signature: "7003332256ab1977114087ab3eb2300f1c477d8b8de539d121a21ebd0c3c9202edaf26ef931713510dfa0b9ecbbf10fa999f9c7328b2432c6fdad8c07669a109",
-    tokenId: null,
-    badge: null,
+    // Registered on Concordium testnet on 3 Dec 2026.
+    tokenId: "1713",
+    badge: "JyP9XE9vCymBtHMwCFfsH",
   },
   "test-bound": {
     id: "test-bound",
@@ -96,8 +97,9 @@ export const AFRIRADAR_AGENTS: Record<AgentId, AfriradarAgent> = {
     wallet: "DhYK9ab73nHUcA1rqhf5RPvHZBVEL3eE9gkCRwEhNUtx",
     solanaNetwork: NETWORK,
     cis8Signature: "0fecacf06cf189c789b044d2f1aa8d9a5e70f3e322a20590b4a7dc335d33a4eb7fb2e44de7df9a32b44ddae8072c65f71d041f2a32adbc899cd755f8767dcb09",
-    tokenId: null,
-    badge: null,
+    // Registered on Concordium testnet on 3 Dec 2026, and never pinned again on purpose.
+    tokenId: "1715",
+    badge: "JyP9XGLt52m3YXqZNN9G9",
     stopsAfter: { step: 2, why: "the served card stays different from the hash on chain, so this test agent fails the same-bytes check." },
   },
 };
