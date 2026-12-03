@@ -2,8 +2,6 @@
 
 AfriRadar sells official Nigerian and Kenyan fund data to AI agents, one request at a time, paid in USDC on Solana over x402. With Concordium's Agent Registry it now knows **which agent is paying**: before a buyer gets more access, AfriRadar checks on Concordium that the Solana wallet signing the payment belongs to a registered, active agent whose owner is a verified Concordium account. Buyers can check AfriRadar the same way before they pay.
 
-<!-- FILL 20 Nov after registration: badges, token ids, tx links, video. -->
-
 | | |
 |---|---|
 | Registration page, live status from Concordium | https://api.afriradar.com/concordium |
@@ -13,8 +11,8 @@ AfriRadar sells official Nigerian and Kenyan fund data to AI agents, one request
 | Demo buyer's Agent Card | https://api.afriradar.com/agents/buyer.json |
 | Registry contracts (Concordium testnet) | CIS-8004 Agent Registry `12802,0`, CIS-8 external keys `12801,0` |
 | Owner account | `4mX6mBtX2FUgoW8hMio2hcjZsh57hcPG2gN9vTi71bYrb5FoTj` |
-| Seller badge | _filled at registration_ |
-| Buyer badge | _filled at registration_ |
+| Seller badge | [`JyP9X8gWYrGYjfB3DkZch`](https://agent-registry-mcp.concordium.com/v1/badge-check/JyP9X8gWYrGYjfB3DkZch) (token 1708), checked by Concordium |
+| Buyer badge | [`JyP9X9mzUsmUZnQoYUytX`](https://agent-registry-mcp.concordium.com/v1/badge-check/JyP9X9mzUsmUZnQoYUytX) (token 1709), checked by Concordium |
 | Demo video | _filled at recording_ |
 
 ## The problem
@@ -78,6 +76,13 @@ Both are registered from the owner's Concordium Browser Wallet on the [registrat
 
 Each card is served byte for byte, so anyone can fetch it, hash it and compare with the registry. A card names its own badge only after the badge exists, so registration has three steps per agent: bind the wallet, register with the first card, then pin the card that carries its token address (`setAgentURI`).
 
+Both were registered on Concordium testnet on 3 December 2026. Every transaction, on CCDScan:
+
+| Agent | Badge | 1. Bind wallet (CIS-8) | 2. Register (CIS-8004) | 3. Pin card (`setAgentURI`) |
+|---|---|---|---|---|
+| Seller | `JyP9X8gWYrGYjfB3DkZch` (token 1708) | [`4380cf45`](https://testnet.ccdscan.io/?dcount=1&dentity=transaction&dhash=4380cf456f851d6b3236d01588d173e637a8e6d6e6453b777a12575e96dfc7d4) | [`1b5935cf`](https://testnet.ccdscan.io/?dcount=1&dentity=transaction&dhash=1b5935cf1de0f14f17f2b5c4f8a373f310f8adf392e28be69d0ea75c1def8f38) | [`56c0514c`](https://testnet.ccdscan.io/?dcount=1&dentity=transaction&dhash=56c0514cbeb3cb337059dafa2ec1852a2a901931a3643f10e27429d8fc1291af) |
+| Buyer | `JyP9X9mzUsmUZnQoYUytX` (token 1709) | [`06950b61`](https://testnet.ccdscan.io/?dcount=1&dentity=transaction&dhash=06950b618a65a1bd1fd8af673bb4aa29c81a346db5dd3cf5b7c2da03fc74d4bd) | [`4149802c`](https://testnet.ccdscan.io/?dcount=1&dentity=transaction&dhash=4149802c61440a0a6f7b59420e347009564048712a6fedc9809de9ce60e29f34) | [`1c6339c3`](https://testnet.ccdscan.io/?dcount=1&dentity=transaction&dhash=1c6339c31b98199f1b7bccd13ae72c4f3ae8f019f9895be14b168b1e5aac677f) |
+
 ## Concordium features used
 
 | Concordium | Where in AfriRadar |
@@ -98,10 +103,10 @@ Each card is served byte for byte, so anyone can fetch it, hash it and compare w
 curl -s "https://api.afriradar.com/v1/agents/2VJtvNGAYZiFAejH4nVWDmw2pjoFtgEQsVFsAV2LpXTK?network=devnet"
 
 # 2. Ask Concordium directly, without AfriRadar in the middle
-curl -s "https://agent-registry-mcp.concordium.com/v1/check-badge/<buyer badge>"
+curl -s "https://agent-registry-mcp.concordium.com/v1/badge-check/JyP9X9mzUsmUZnQoYUytX"
 
-# 3. Hash AfriRadar's card yourself and compare with the on-chain metadata_hash from step 2
-curl -s https://api.afriradar.com/.well-known/agent-card.json | sha256sum
+# 3. Hash the buyer's card yourself and compare with on_chain.metadata_hash_hex from step 2
+curl -s https://api.afriradar.com/agents/buyer.json | sha256sum
 
 # 4. See the badge beside the demo buyer's payments in the public ledger
 curl -s "https://api.afriradar.com/v1/payments?limit=5"
