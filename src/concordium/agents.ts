@@ -43,8 +43,9 @@ export const AFRIRADAR_AGENTS: Record<AfriradarAgent["id"], AfriradarAgent> = {
     wallet: "CEunt52v96nuGTroYhigYhVQyZbDpaWZ69g6isL4BQT8",
     solanaNetwork: MAINNET,
     cis8Signature: "b90c7711ce4f5f4e3f61f8b94ea04e211cc704df7ad06b43ac386a4dc383a2b8379d27b0c4d88f0fadf8cd74a44abe35df66b47430571048cf11231ff7beaa08",
-    tokenId: null,
-    badge: null,
+    // Registered on Concordium testnet on 3 Dec 2026.
+    tokenId: "1708",
+    badge: "JyP9X8gWYrGYjfB3DkZch",
   },
   buyer: {
     id: "buyer",
@@ -54,8 +55,9 @@ export const AFRIRADAR_AGENTS: Record<AfriradarAgent["id"], AfriradarAgent> = {
     wallet: "2VJtvNGAYZiFAejH4nVWDmw2pjoFtgEQsVFsAV2LpXTK",
     solanaNetwork: NETWORK,
     cis8Signature: "7acb841c49a3ce45532263bdc3d0471f7655889252fb0691a6e54cec2ad6e422fb9969901eb1ed599d95c94c7a066b7c0ee4ab130909fd0f481487a39099e405",
-    tokenId: null,
-    badge: null,
+    // Registered on Concordium testnet on 3 Dec 2026.
+    tokenId: "1709",
+    badge: "JyP9X9mzUsmUZnQoYUytX",
   },
 };
 

@@ -279,9 +279,16 @@ describe("AfriRadar's own agents", () => {
     expect(await crypto.subtle.verify({ name: "Ed25519" }, key, fromHex(AFRIRADAR_AGENTS.seller.cis8Signature!), fromHex(canonical.buyer))).toBe(false);
   });
 
+  it("names, for each registered agent, a badge from the trusted registry with that agent's own token id", async () => {
+    for (const a of Object.values(AFRIRADAR_AGENTS)) {
+      expect(a.badge).not.toBeNull();
+      expect(await decodeBadge(a.badge!)).toEqual({ index: 12802, subindex: 0, tokenId: a.tokenId });
+    }
+  });
+
   it("writes each card the same way every time, naming the testnet registry and the bound wallet", async () => {
-    const seller = agentCard(AFRIRADAR_AGENTS.seller);
-    expect(agentCard(AFRIRADAR_AGENTS.seller)).toBe(seller);
+    const seller = agentCard({ ...AFRIRADAR_AGENTS.seller, tokenId: null, badge: null });
+    expect(agentCard({ ...AFRIRADAR_AGENTS.seller, tokenId: null, badge: null })).toBe(seller);
     const card = JSON.parse(seller);
     expect(card.x402Support).toBe(true);
     expect(card.url).toBe(AFRIRADAR_AGENTS.seller.agentUri);
