@@ -170,9 +170,10 @@ describe("the daily sweep of rate-limit counters", () => {
     const put = (ns: string, k: string, at: string) => db.run("INSERT INTO kv (ns, k, v, updated_at) VALUES (?, ?, '1', ?)", ns, k, at);
     await put("redeem", "ip:a:2026-11-18T10", "2026-11-18T10:00:00.000Z");
     await put("faucet", "day:2026-11-18", "2026-11-18T23:00:00.000Z");
+    await put("agent-check", "ip:a:2026-11-18T10", "2026-11-18T10:00:00.000Z");
     await put("redeem", "ip:a:2026-11-21T10", "2026-11-21T10:00:00.000Z");
     await put("payer-lock", "acct", "2026-11-01T00:00:00.000Z"); // not a counter: its own sweep
-    expect(await sweepCounters(db, new Date("2026-11-21T12:00:00Z"))).toBe(2);
+    expect(await sweepCounters(db, new Date("2026-11-21T12:00:00Z"))).toBe(3);
     expect((await db.all<{ ns: string }>("SELECT ns FROM kv ORDER BY ns")).map((r) => r.ns)).toEqual(["payer-lock", "redeem"]);
   });
 });

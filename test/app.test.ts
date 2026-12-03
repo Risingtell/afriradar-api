@@ -286,6 +286,8 @@ describe("mainnet", () => {
       // Default x402 clients pay the first option they support, so "any Solana network" means devnet.
       expect(accepts.map((a) => [a.network, a.asset])).toEqual([[NETWORK, USDC_DEVNET], [MAINNET, USDC_MAINNET]]);
       expect(new Set(accepts.map((a) => a.payTo)).size).toBe(1);
+      // Without the Concordium setting, no agent allowance is advertised.
+      expect(required(r.res).extensions?.["concordium-agent"]).toBeUndefined();
     }
   });
 
@@ -427,6 +429,34 @@ describe("Concordium agents", () => {
     for (let i = 0; i < AGENT_CHECKS_PER_HOUR + 5; i++) await forged();
     expect(lookups - before).toBe(AGENT_CHECKS_PER_HOUR);
     expect(await db.first("SELECT 1 AS x FROM agent_checks WHERE wallet = ?", STRANGER)).toBeNull();
+  });
+
+  it("puts the mainnet allowance in the 402 for a question, and shows what naming a verified agent changes", async () => {
+    const allowance = async (claimed?: string) => {
+      const res = await ccd.fetch(new Request(`https://api.afriradar.com${PRODUCTS.ask.path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.77", ...(claimed ? { [AGENT_WALLET_HEADER]: claimed } : {}) },
+        body: JSON.stringify({ question: "What is the best fund?" }),
+      }));
+      expect(res.status).toBe(402);
+      const required = JSON.parse(Buffer.from(res.headers.get("PAYMENT-REQUIRED") as string, "base64").toString("utf8"));
+      // Still a full x402 offer, with the discovery extension kept beside the new one.
+      expect(required.accepts.map((a: { network: string }) => a.network)).toEqual([NETWORK, MAINNET]);
+      expect(Object.keys(required.extensions).length).toBeGreaterThan(1);
+      return required.extensions["concordium-agent"].info;
+    };
+    await db.run("INSERT INTO kv (ns, k, v, updated_at) VALUES ('mainnet-ask', ?, '7', ?) ON CONFLICT (ns, k) DO UPDATE SET v = excluded.v", `ip:203.0.113.77:${hourOf(NOW)}`, NOW.toISOString());
+    expect(await allowance()).toMatchObject({ header: AGENT_WALLET_HEADER, network: MAINNET, asksPerHour: MAINNET_ASKS_PER_HOUR, usedThisHour: 7, visitorAsksPerHour: MAINNET_ASKS_PER_HOUR, verifiedAgentAsksPerHour: VERIFIED_AGENT_ASKS_PER_HOUR, named: null });
+    expect(await allowance(AGENT)).toMatchObject({ asksPerHour: VERIFIED_AGENT_ASKS_PER_HOUR, usedThisHour: 0, named: { wallet: AGENT, verified: true, badge, check: `/v1/agents/${AGENT}?network=mainnet` } });
+    expect(await allowance(STRANGER)).toMatchObject({ asksPerHour: MAINNET_ASKS_PER_HOUR, usedThisHour: 7, named: { wallet: STRANGER, verified: false, badge: null } });
+  });
+
+  it("a payment that echoes the allowance extension back still passes x402's extension check", async () => {
+    // The server checks only the extensions its route advertises, and the allowance is added after.
+    const { x402ResourceServer } = await import("@x402/hono");
+    const advertised = { bazaar: { info: { input: { type: "http" } } } };
+    const echoed = { ...advertised, "concordium-agent": { info: { asksPerHour: VERIFIED_AGENT_ASKS_PER_HOUR, named: { wallet: AGENT, verified: true, badge } } } };
+    expect(new x402ResourceServer().validateExtensions({ x402Version: 2, accepts: [], extensions: advertised } as never, { x402Version: 2, extensions: echoed } as never)).toEqual({ valid: true });
   });
 
   it("gives a verified agent that names its wallet the agents' mainnet cap, counted per badge", async () => {

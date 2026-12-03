@@ -203,14 +203,18 @@ export async function lookUpAgent(wallet: string, solanaNetwork: string, opts: {
   }
   const key = { namespace: solanaNetwork, key_type: "ed25519", public_key_hex: keyHex };
   try {
-    const found = (await opts.rpc("agent_by_external_reference", {
+    const foundP = opts.rpc("agent_by_external_reference", {
       network: net.network,
       external_reference: { kind: "Cis8", contract_address: net.cis8, key },
-    })) as { agent?: AgentRecord } & AgentRecord | null;
+    });
+    // The binding is read alongside the agent, so a wallet with no agent costs one round trip, not two.
+    const bindingP = opts.rpc("owner_of_key", { network: net.network, external_key: key }) as Promise<{ owner?: string; status?: string } | null>;
+    bindingP.catch(() => undefined); // its failure is handled where it is read
+    const found = (await foundP) as { agent?: AgentRecord } & AgentRecord | null;
     const rec: AgentRecord | null = found ? (found.agent ?? found) : null;
     if (!rec || rec.token_id === undefined) {
       // Say which half is missing. If the binding cannot be read, the answer is still a plain no.
-      const bound = (await opts.rpc("owner_of_key", { network: net.network, external_key: key }).catch(() => undefined)) as { owner?: string; status?: string } | null | undefined;
+      const bound = await bindingP.catch(() => undefined);
       if (bound === undefined) return { ...base, verified: false, reason: "no Concordium agent is registered for this wallet", agent: null };
       const binding = bound && bound.owner ? { owner: String(bound.owner), status: String(bound.status ?? "unknown") } : null;
       const reason = !binding
@@ -229,7 +233,7 @@ export async function lookUpAgent(wallet: string, solanaNetwork: string, opts: {
 
     const [verdict, binding, decoded] = await Promise.all([
       opts.rpc("check_badge", { network: net.network, id: badge }) as Promise<BadgeVerdict | null>,
-      opts.rpc("owner_of_key", { network: net.network, external_key: key }) as Promise<{ owner?: string; status?: string } | null>,
+      bindingP,
       decodeBadge(badge),
     ]);
     const vc = (verdict?.checks && typeof verdict.checks === "object" ? verdict.checks : {}) as NonNullable<BadgeVerdict["checks"]>;

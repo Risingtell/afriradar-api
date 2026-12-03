@@ -4,6 +4,7 @@
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
+import { decodePaymentRequiredHeader, encodePaymentRequiredHeader } from "@x402/core/http";
 import type { FacilitatorClient, RoutesConfig } from "@x402/core/server";
 import type { Network, PaymentPayload, PaymentRequired, PaymentRequirements } from "@x402/core/types";
 import { paymentMiddleware, setSettlementOverrides, x402ResourceServer } from "@x402/hono";
@@ -554,9 +555,57 @@ export async function createApp(deps: Deps) {
   // is turned away before any channel opens; an unpaid one still gets its 402 price. Mainnet questions
   // are also capped per visitor, because each open channel holds some of the facilitator's SOL as
   // rent until the hourly cleanup returns it (the rent comes back; the fees are in the buyer's price).
+  // The 402 for a question also says what this visitor may ask on mainnet this hour, and what naming a
+  // verified agent's wallet changes, so a buyer sees the allowance before paying. It is an x402 extension:
+  // clients that do not know it ignore it, and the server never checks an extension it did not advertise.
+  async function withAgentAllowance(c: Context) {
+    const raw = c.res.headers.get("PAYMENT-REQUIRED");
+    if (!raw || !checkAgent || !mainnet) return;
+    try {
+      c.res.headers.set("PAYMENT-REQUIRED", encodePaymentRequiredHeader(await addAllowance(c, decodePaymentRequiredHeader(raw), checkAgent)));
+    } catch {
+      // The price matters more than the allowance: on any failure the 402 goes out as x402 made it.
+    }
+  }
+  async function addAllowance(c: Context, required: PaymentRequired, check1: NonNullable<typeof checkAgent>): Promise<PaymentRequired> {
+    const ip = c.req.header("cf-connecting-ip") ?? "local";
+    const hour = hourOf(now());
+    const used = async (k: string) => Number((await db.first<{ v: string }>("SELECT v FROM kv WHERE ns = 'mainnet-ask' AND k = ?", k))?.v ?? 0);
+    let asksPerHour = MAINNET_ASKS_PER_HOUR;
+    let usedThisHour = await used(`ip:${ip}:${hour}`);
+    let named: Record<string, unknown> | null = null;
+    // The same header value the paid request is held to (mainnetAskCap, claimMismatch).
+    const claimed = c.req.header(AGENT_WALLET_HEADER) ?? null;
+    if (claimed) {
+      // Read, not stored, and counted against the same hourly lookups as the free agent check.
+      const lookupAllowed = async () => (await bump(db, "agent-check", `ip:${ip}:${hour}`, now())) <= AGENT_CHECKS_PER_HOUR;
+      const check = await check1(claimed, MAINNET, false, lookupAllowed);
+      named = { wallet: claimed.slice(0, 64), verified: check.verified, badge: check.agent?.badge ?? null, reason: check.reason, check: `/v1/agents/${encodeURIComponent(claimed)}?network=mainnet` };
+      if (check.verified && check.agent?.badge) {
+        asksPerHour = VERIFIED_AGENT_ASKS_PER_HOUR;
+        usedThisHour = await used(`agent:${check.agent.badge}:ip:${ip}:${hour}`);
+      }
+    }
+    required.extensions = {
+      ...(required.extensions ?? {}),
+      "concordium-agent": {
+        info: {
+          header: AGENT_WALLET_HEADER, network: MAINNET, asksPerHour, usedThisHour,
+          visitorAsksPerHour: MAINNET_ASKS_PER_HOUR, verifiedAgentAsksPerHour: VERIFIED_AGENT_ASKS_PER_HOUR, named,
+          about: `Mainnet questions are limited each hour: ${MAINNET_ASKS_PER_HOUR} per visitor, or ${VERIFIED_AGENT_ASKS_PER_HOUR} for a verified Concordium agent that names its wallet in ${AGENT_WALLET_HEADER} and pays from it. Devnet questions have no hourly limit. Check any wallet: GET /v1/agents/{wallet}?network=mainnet`,
+        },
+      },
+    };
+    return required;
+  }
+
   app.post(PRODUCTS.ask.path, async (c, next) => {
     const paid = c.req.header("PAYMENT-SIGNATURE") ?? c.req.header("X-PAYMENT");
-    if (!paid) return next();
+    if (!paid) {
+      await next();
+      if (c.res.status === 402) await withAgentAllowance(c);
+      return;
+    }
     const body = (await c.req.json().catch(() => ({}))) as { question?: unknown };
     const problem = questionProblem(String(body.question ?? ""));
     if (problem) return c.json({ error: `${problem}; you were not charged` }, 400);

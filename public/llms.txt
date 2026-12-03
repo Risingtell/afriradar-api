@@ -16,6 +16,7 @@
 Payments stay on Solana; Concordium's Agent Registry decides which agent is paying.
 
 - Name your paying wallet in the header `X-Concordium-Agent-Wallet: <Solana address>` on POST /v1/ask. If its key is bound to a Concordium account (CIS-8) and its agent badge (CIS-8004) passes five checks (trusted registry, Active, same URL, same card bytes, same owner), you may ask 300 mainnet questions an hour instead of 30, and your payments carry your badge in the public ledger. The allowance is for Solana mainnet, so the wallet must be bound and registered for mainnet; questions paid on devnet have no hourly limit.
+- The 402 for POST /v1/ask shows the allowance before you pay: its PAYMENT-REQUIRED header carries the x402 extension `concordium-agent` with asksPerHour, usedThisHour and, if you named a wallet, that wallet's verdict.
 - Pay from the wallet you named. A payment signed by a different wallet is refused before anything settles, and nothing is charged.
 - [Check any wallet](https://api.afriradar.com/v1/agents/2VJtvNGAYZiFAejH4nVWDmw2pjoFtgEQsVFsAV2LpXTK?network=devnet): GET /v1/agents/{wallet}?network=devnet|mainnet, free, 60 an hour. The answer gives each check, the badge, the owner and the allowance.
 - Check the seller before you pay: the payTo in every 402 is AfriRadar's own registered agent, badge JyP9X8gWYrGYjfB3DkZch: [GET /v1/agents/CEunt52v96nuGTroYhigYhVQyZbDpaWZ69g6isL4BQT8?network=mainnet](https://api.afriradar.com/v1/agents/CEunt52v96nuGTroYhigYhVQyZbDpaWZ69g6isL4BQT8?network=mainnet).

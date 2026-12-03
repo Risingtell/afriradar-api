@@ -148,29 +148,45 @@ function webUrl(u: string | null): string | null {
     return null;
   }
 }
+const agentUrl = () => `/v1/agents/${encodeURIComponent($<HTMLInputElement>("agent-wallet").value.trim())}?network=${agentNet}`;
+let agentSeq = 0; // only the latest check may write its verdict
 function setAgentNet(n: Net) {
   agentNet = n;
   setPressed("agent-net-devnet", "agent-net-mainnet", n === "devnet");
+  // A verdict is for one network: switching clears it rather than leave the other network's answer showing.
+  agentSeq++;
+  $("agent-status").className = "out-status";
+  $("agent-status").textContent = "";
+  $("agent-result").innerHTML = "";
+  $<HTMLAnchorElement>("agent-json").href = agentUrl();
+  setAgentBusy(false);
+}
+function setAgentBusy(busy: boolean) {
+  $<HTMLButtonElement>("agent-check").disabled = busy;
+  $("agent-presets").querySelectorAll<HTMLButtonElement>("button").forEach((b) => { b.disabled = busy; });
 }
 async function checkAgentWallet() {
   const wallet = $<HTMLInputElement>("agent-wallet").value.trim();
   const st = $("agent-status");
   const out = $("agent-result");
   if (!wallet) { st.className = "out-status bad"; st.textContent = "Enter a Solana address."; return; }
-  const url = `/v1/agents/${encodeURIComponent(wallet)}?network=${agentNet}`;
+  const url = agentUrl();
+  const seq = ++agentSeq;
   $<HTMLAnchorElement>("agent-json").href = url;
   st.className = "out-status";
   st.textContent = "Asking Concordium's Agent Registry...";
-  const btn = $<HTMLButtonElement>("agent-check");
-  btn.disabled = true;
+  out.innerHTML = "";
+  setAgentBusy(true);
   try {
     const res = await fetch(url);
     const v = (await res.json().catch(() => null)) as AgentVerdict | null;
+    if (seq !== agentSeq) return;
     if (!res.ok || !v) { st.className = "out-status bad"; st.textContent = v?.error ?? `HTTP ${res.status}`; out.innerHTML = ""; return; }
     st.className = `out-status ${v.verified ? "ok" : "bad"}`;
     st.textContent = v.verified ? "Verified Concordium agent" : v.transient ? "Could not check right now" : "Not a verified agent";
     const a = v.agent;
-    const checks = a?.checks
+    // A check that could not finish judged nothing, so it shows no pass or fail.
+    const checks = a?.checks && !v.transient
       ? `<ul class="checks5">${FIVE.map(([k, name, what], i) => `<li><span class="tag ${a.checks?.[k] ? "tag--live" : "tag--bad"}">${a.checks?.[k] ? "pass" : "fail"}</span><span><b>${i + 1}. ${name}:</b> ${what}</span></li>`).join("")}</ul>`
       : "";
     const facts = a
@@ -189,10 +205,11 @@ async function checkAgentWallet() {
     const why = v.reason.charAt(0).toUpperCase() + v.reason.slice(1);
     out.innerHTML = `<p>${esc(why)}.</p>${checks}${facts}${allowance}`;
   } catch {
+    if (seq !== agentSeq) return;
     st.className = "out-status bad";
     st.textContent = "Could not reach the API. Try again.";
   } finally {
-    btn.disabled = false;
+    if (seq === agentSeq) setAgentBusy(false);
   }
 }
 $("agent-net-devnet").addEventListener("click", () => setAgentNet("devnet"));

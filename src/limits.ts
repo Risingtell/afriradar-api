@@ -14,7 +14,7 @@ export async function bump(db: Db, ns: string, key: string, now: Date): Promise<
 }
 
 /** The rate-limit counters above: each key names its own hour or day, so a row older than that is never read again. */
-const COUNTER_NAMESPACES = ["aurora", "demo", "faucet", "mainnet-ask", "proof", "redeem", "topup-dry", "topup-quote", "topup-status"] as const;
+const COUNTER_NAMESPACES = ["agent-check", "aurora", "demo", "faucet", "mainnet-ask", "proof", "redeem", "topup-dry", "topup-quote", "topup-status"] as const;
 
 /** Deletes rate-limit counters last touched over two days ago (one row per visitor and window would otherwise stay forever). */
 export async function sweepCounters(db: Db, now: Date): Promise<number> {

@@ -67,6 +67,8 @@ sequenceDiagram
 | Public ledger | wallet address | wallet address and badge while its last check passed within a day, with a link to check it again |
 | How it is earned | nothing to do | name the wallet in `X-Concordium-Agent-Wallet` and pay from it; for the mainnet allowance, the wallet is bound and registered for Solana mainnet |
 
+The allowance is visible before paying. The 402 for a question carries it as an x402 extension, `concordium-agent`, in its `PAYMENT-REQUIRED` header: the visitor's mainnet questions an hour and how many are used, and, when the request names a wallet in `X-Concordium-Agent-Wallet`, that wallet's verdict and the 300 it would get. Clients that do not know the extension ignore it.
+
 Only mainnet questions are limited; questions paid on devnet with free test USDC have no hourly limit. So the demo buyer, which pays on devnet, shows its badge in the ledger but needs no allowance, while the seller's verdict, on mainnet, shows the 300.
 
 The claim is held to account at payment time. After x402 verifies the payment and before anything settles, AfriRadar compares the wallet that actually signed it with the wallet the buyer named. If they differ, the request is refused and nothing is charged. A stranger who names someone else's verified wallet uses up only their own allowance.
@@ -145,7 +147,7 @@ A check that fails says which part failed, in the `reason` field of `/v1/agents/
 
 ## Tests
 
-`npm test` runs the whole API suite (240 tests). The Concordium tests are in `test/concordium.test.ts` and `test/app.test.ts`, named after what they defend, for example:
+`npm test` runs the whole API suite (242 tests). The Concordium tests are in `test/concordium.test.ts` and `test/app.test.ts`, named after what they defend, for example:
 
 - `verifies only when all five checks pass, asking for the badge verdict and the wallet's binding`
 - `says which half is missing when no agent is registered: the binding, or the badge`

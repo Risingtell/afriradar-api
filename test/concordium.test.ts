@@ -107,7 +107,7 @@ describe("looking a paying wallet up in the Agent Registry", () => {
     expect((await lookUpAgent(WALLET, NETWORK, { rpc: fakeRpc({}).rpc })).reason).toMatch(/no agent is registered/);
     const { rpc, calls } = fakeRpc(healthy({ agent_by_external_reference: record({ status: "Revoked" }) }));
     expect(await lookUpAgent(WALLET, NETWORK, { rpc })).toMatchObject({ verified: false, reason: "the agent is Revoked, not Active", agent: { checks: null } });
-    expect(calls.map((x) => x.tool)).toEqual(["agent_by_external_reference"]);
+    expect(calls.map((x) => x.tool)).not.toContain("check_badge");
   });
 
   it("check 1, trusted registry: refuses a badge from another contract, or one naming another token", async () => {
