@@ -71,7 +71,7 @@ The allowance is visible before paying. The 402 for a question carries it as an 
 
 Only mainnet questions are limited; questions paid on devnet with free test USDC have no hourly limit. The demo buyer's wallet is registered on both networks: on devnet (token 1709) it pays the hourly monitor, so its badge shows in the ledger; on mainnet (token 1713) a question that names it may ask 300 an hour, and the 402 says so before it pays.
 
-The claim is held to account at payment time. After x402 verifies the payment and before anything settles, AfriRadar compares the wallet that actually signed it with the wallet the buyer named. If they differ, the request is refused and nothing is charged. A stranger who names someone else's verified wallet uses up only their own allowance.
+The claim is held to account at payment time, before anything settles: for a question, before its payment channel opens (AfriRadar asks its own facilitator which wallet signed the deposit); for a data request, after x402 verifies the payment. AfriRadar compares the wallet that actually signed with the wallet the buyer named. If they differ, the request is refused and nothing is charged. The allowance is counted per badge and per IP address, so a stranger who names someone else's verified wallet uses up only the count for its own address. Run the attack yourself on devnet, with nothing to set up: `npx tsx scripts/wrong-wallet.ts` makes a fresh wallet, gets it free test USDC, names our demo buyer and pays from itself; it is refused and its balance does not move.
 
 That also makes the public ledger the kind of record Article 12 of the EU AI Act asks of high-risk AI systems: which agent acted, what it got, and which owner stood behind it, checkable later by anyone.
 
@@ -159,7 +159,7 @@ A check that fails says which part failed, in the `reason` field of `/v1/agents/
 
 ## Tests
 
-`npm test` runs the whole API suite (244 tests). The Concordium tests are in `test/concordium.test.ts` and `test/app.test.ts`, named after what they defend, for example:
+`npm test` runs the whole API suite (250 tests). The Concordium tests are in `test/concordium.test.ts`, `test/agentwallet.test.ts` and `test/app.test.ts`, named after what they defend, for example:
 
 - `verifies only when all five checks pass, asking for the badge verdict and the wallet's binding`
 - `says which half is missing when no agent is registered: the binding, or the badge`
@@ -172,6 +172,9 @@ A check that fails says which part failed, in the `reason` field of `/v1/agents/
 - `never verifies when the registry cannot be read, and never throws`
 - `picks up a revocation within the hour after it happens`
 - `refuses, before any charge, a payment signed by a different wallet than the one named`
+- `refuses a question paid from another wallet before its channel opens, saying who signed`
+- `lets a deposit that fails the check reach settle, for its real reason or a pending recovery, only when the named wallet signed it`
+- `fails closed: a check that throws refuses the question`
 - `holds a valid solana-ed25519 signature from each wallet over its CIS-8 canonical bytes`
 - `serves each Agent Card byte for byte, and the plan names that exact card's hash`
 - `writes nothing for a wallet that never paid here, and limits checks per visitor`

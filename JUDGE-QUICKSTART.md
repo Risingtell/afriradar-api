@@ -12,7 +12,7 @@ Payments stay on Solana; Concordium's Agent Registry says which agent is paying.
 4. Press **The seller, before you pay it**. That wallet is the `payTo` in every 402 (`CEunt52v96nuGTroYhigYhVQyZbDpaWZ69g6isL4BQT8`, Solana mainnet). **What proves it:** a buyer can check who receives the money before paying. AfriRadar's own badge, `JyP9X8gWYrGYjfB3DkZch`, passes the same five checks.
 5. In **Public ledger** on the same page, the demo buyer's payments carry a **Concordium agent** label that runs the check again.
 
-What makes the badge worth something: a buyer who names a verified wallet in `X-Concordium-Agent-Wallet` must pay from that wallet. A payment signed by any other wallet is refused after x402 verifies it and before anything settles, so nothing is charged. The mechanism, the six registry transactions and the tests: [CONCORDIUM.md](CONCORDIUM.md).
+What makes the badge worth something: a buyer who names a verified wallet in `X-Concordium-Agent-Wallet` must pay from that wallet. A payment signed by any other wallet is refused before anything settles, so nothing is charged. Try it on devnet after `npm install`: `npx tsx scripts/wrong-wallet.ts` names our demo buyer, pays from a fresh wallet and is refused, with its balance unchanged. The mechanism, every registry transaction and the tests: [CONCORDIUM.md](CONCORDIUM.md).
 
 Steps 1 to 3 use devnet so you spend nothing. Nothing needs an account, an API key or a wallet until step 4, and even there the page sends you free test USDC, or you can pay real USDC on mainnet.
 

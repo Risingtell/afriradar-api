@@ -27,7 +27,7 @@ import { mcpTools, mountMcp } from "./mcp.js";
 import { monitorStatus } from "./monitor.js";
 import { capProof } from "./proof.js";
 import { readPayment, type ChainPayment } from "./reconcile.js";
-import { AGENT_WALLET_HEADER, claimMismatch, mainnetAskCap, VERIFIED_AGENT_ASKS_PER_HOUR } from "./concordium/access.js";
+import { AGENT_WALLET_HEADER, claimMismatch, mainnetAskCap, signedBy, VERIFIED_AGENT_ASKS_PER_HOUR } from "./concordium/access.js";
 import { agentCheck, CONCORDIUM, LEDGER_BADGE_MS, solanaKeyHex, type ConcordiumNet, type registryRpc } from "./concordium/registry.js";
 import { AFRIRADAR_AGENTS, agentCard, OWNER, sha256Hex } from "./concordium/agents.js";
 import { AGENT_ROLES, registrationPage } from "./concordium/page.js";
@@ -103,6 +103,10 @@ const paidNetwork = (header: string): string | null => paidOffer(header)?.networ
 
 /** A price list for one network: the list price, plus on mainnet the buyer's own network fee. */
 export type Pricer = (network: string, scheme: FeeKind, listMicro: number) => Promise<number>;
+
+/** The wallet a buyer named in X-Concordium-Agent-Wallet, read from an x402 hook's HTTP context. */
+const claimedWallet = (transport: unknown): string | null =>
+  (transport as { request?: { adapter?: { getHeader(name: string): string | undefined } } } | undefined)?.request?.adapter?.getHeader(AGENT_WALLET_HEADER) ?? null;
 
 const pathOf = (url: string | undefined) => {
   try {
@@ -241,10 +245,36 @@ export async function createApp(deps: Deps) {
       }
     })
     // A buyer that named a verified agent wallet for the agents' question cap must pay from that wallet.
+    // Both checks fail closed: a hook that throws would let x402 go on unchecked, so any error refuses.
+    // A data request is verified before its handler, so its payer is checked here. A payment that failed
+    // verification is already refused, with its own reason.
     .onAfterVerify(async (ctx) => {
-      const t = ctx.transportContext as { request?: { adapter?: { getHeader(name: string): string | undefined } } } | undefined;
-      const reason = claimMismatch(t?.request?.adapter?.getHeader(AGENT_WALLET_HEADER) ?? null, ctx.result.payer ?? null);
-      if (reason) return { abort: true as const, reason: "agent_wallet_mismatch", message: reason };
+      try {
+        if (!ctx.result.isValid) return;
+        const reason = claimMismatch(claimedWallet(ctx.transportContext), ctx.result.payer ?? null);
+        if (reason) return { abort: true as const, reason: "agent_wallet_mismatch", message: reason };
+      } catch {
+        return { abort: true as const, reason: "agent_wallet_mismatch", message: claimMismatch("?", null) ?? "" };
+      }
+    })
+    // A question pays through a payment channel, which x402 opens before the handler with no verify step,
+    // so the hook above never sees it. Before the channel opens, the facilitator's own check of the
+    // deposit (which sends nothing) says which wallet signs it. A deposit that fails that check (a fee
+    // too high, an expired resend of a pending deposit) goes on to settle like anyone's, which refuses it
+    // with the real reason or recovers the pending one, but only when the named wallet itself signed its
+    // channel-open transaction: the payload's "from" alone is not proof, as a pending recovery trusts it.
+    .onBeforeSettle(async (ctx) => {
+      if (ctx.phase !== "before-handler") return;
+      try {
+        const claimed = claimedWallet(ctx.transportContext);
+        if (!claimed) return;
+        const verdict = await deps.facilitator.verify(ctx.paymentPayload as PaymentPayload, ctx.requirements as PaymentRequirements);
+        if (!verdict.isValid && (await signedBy((ctx.paymentPayload.payload as { openTransaction?: unknown } | undefined)?.openTransaction, claimed))) return;
+        const reason = claimMismatch(claimed, verdict.isValid ? verdict.payer || null : null);
+        if (reason) return { abort: true as const, reason: "agent_wallet_mismatch", message: reason };
+      } catch {
+        return { abort: true as const, reason: "agent_wallet_mismatch", message: claimMismatch("?", null) ?? "" };
+      }
     })
     // A "settlement_pending" answer means the transaction was broadcast but its confirmation was
     // not seen (often an RPC rate limit); so does one whose pending record could not be written.

@@ -4,6 +4,7 @@
 // gets the agents' cap instead, counted per agent badge rather than per IP address. The claim is then held
 // to account at payment time: if the wallet that actually signed the payment is not the one named, the
 // request is refused before anything is charged.
+import { address, getBase64Encoder, getPublicKeyFromAddress, getTransactionDecoder, verifySignature, type Address } from "@solana/kit";
 import type { Db } from "../db.js";
 import { bump, hourOf } from "../limits.js";
 import type { AgentCheck } from "./registry.js";
@@ -51,4 +52,20 @@ export function claimMismatch(claimed: string | null | undefined, payer: string 
   if (!payer) return `the payment's signer could not be read, so the agent named in ${AGENT_WALLET_HEADER} cannot be confirmed; you were not charged`;
   if (payer !== claimed) return `the payment was signed by ${payer}, not the agent named in ${AGENT_WALLET_HEADER}; you were not charged`;
   return null;
+}
+
+/**
+ * Whether `wallet` put a valid signature on a buyer-built transaction (base64 wire bytes). Nobody else
+ * can make that signature, so a deposit carrying it was authorized by that wallet.
+ */
+export async function signedBy(wire: unknown, wallet: string): Promise<boolean> {
+  if (typeof wire !== "string") return false;
+  try {
+    const tx = getTransactionDecoder().decode(getBase64Encoder().encode(wire));
+    const signature = tx.signatures[wallet as Address];
+    if (!signature) return false;
+    return await verifySignature(await getPublicKeyFromAddress(address(wallet)), signature, tx.messageBytes);
+  } catch {
+    return false;
+  }
 }
