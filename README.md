@@ -27,6 +27,7 @@ Both are read, checked and published by [afriradar.com](https://afriradar.com). 
 | Live demo, no wallet needed | https://api.afriradar.com |
 | Verify it in five minutes | [JUDGE-QUICKSTART.md](JUDGE-QUICKSTART.md) |
 | Concordium: which agent is paying | [Check any wallet](https://api.afriradar.com/#agents), [CONCORDIUM.md](CONCORDIUM.md), [registration page](https://api.afriradar.com/concordium) |
+| Demo video, Concordium entry (2:25) | https://youtu.be/6LM4ywNfyB8 |
 | Demo video, Solana x402 entry (2:47) | https://youtu.be/FgOMJ_PJU7A |
 | Pitch deck, Solana x402 entry (PDF, 12 slides) | https://api.afriradar.com/deck.pdf |
 | Catalog and prices (free JSON) | https://api.afriradar.com/v1 |

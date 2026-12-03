@@ -17,7 +17,7 @@ AfriRadar sells official Nigerian and Kenyan fund data to AI agents, one request
 | Owner account | `4mX6mBtX2FUgoW8hMio2hcjZsh57hcPG2gN9vTi71bYrb5FoTj` |
 | Seller badge | [`JyP9X8gWYrGYjfB3DkZch`](https://agent-registry-mcp.concordium.com/v1/badge-check/JyP9X8gWYrGYjfB3DkZch) (token 1708), checked by Concordium |
 | Buyer badge | [`JyP9X9mzUsmUZnQoYUytX`](https://agent-registry-mcp.concordium.com/v1/badge-check/JyP9X9mzUsmUZnQoYUytX) (token 1709), checked by Concordium |
-| Demo video | _filled at recording_ |
+| Demo video (2:25) | https://youtu.be/6LM4ywNfyB8 |
 
 ## The problem
 
