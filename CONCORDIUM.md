@@ -69,7 +69,7 @@ sequenceDiagram
 
 The allowance is visible before paying. The 402 for a question carries it as an x402 extension, `concordium-agent`, in its `PAYMENT-REQUIRED` header: the visitor's mainnet questions an hour and how many are used, and, when the request names a wallet in `X-Concordium-Agent-Wallet`, that wallet's verdict and the 300 it would get. Clients that do not know the extension ignore it.
 
-Only mainnet questions are limited; questions paid on devnet with free test USDC have no hourly limit. So the demo buyer, which pays on devnet, shows its badge in the ledger but needs no allowance, while the seller's verdict, on mainnet, shows the 300.
+Only mainnet questions are limited; questions paid on devnet with free test USDC have no hourly limit. The demo buyer's wallet is registered on both networks: on devnet (token 1709) it pays the hourly monitor, so its badge shows in the ledger; on mainnet (token 1713) a question that names it may ask 300 an hour, and the 402 says so before it pays.
 
 The claim is held to account at payment time. After x402 verifies the payment and before anything settles, AfriRadar compares the wallet that actually signed it with the wallet the buyer named. If they differ, the request is refused and nothing is charged. A stranger who names someone else's verified wallet uses up only their own allowance.
 
@@ -77,21 +77,27 @@ That also makes the public ledger the kind of record Article 12 of the EU AI Act
 
 ## AfriRadar's own agents
 
-Both are registered from the owner's Concordium Browser Wallet on the [registration page](https://api.afriradar.com/concordium), which builds each call with Concordium's registry service and shows each step's status read back from the chain.
+All five are registered from the owner's Concordium Browser Wallet on the [registration page](https://api.afriradar.com/concordium), which builds each call with Concordium's registry service and shows each step's status read back from the chain.
 
 | Agent | Solana wallet | Bound on | Why |
 |---|---|---|---|
 | AfriRadar Data API (seller) | `CEunt52v96nuGTroYhigYhVQyZbDpaWZ69g6isL4BQT8` | Solana mainnet | The treasury every payment goes to. A buyer can check, before paying, that the `payTo` in the 402 belongs to a registered agent. |
 | AfriRadar demo buyer | `2VJtvNGAYZiFAejH4nVWDmw2pjoFtgEQsVFsAV2LpXTK` | Solana devnet | Pays the API every hour (the monitor at `/v1/status`), so verified-agent payments appear in the ledger around the clock. |
+| AfriRadar demo buyer on Solana mainnet | `2VJtvNGAYZiFAejH4nVWDmw2pjoFtgEQsVFsAV2LpXTK` | Solana mainnet | The same wallet, registered where the agent allowance applies: a mainnet question that names it may ask 300 an hour instead of 30. |
+| Test agent: bound, no badge | `HesEzhNyj2f6RaKwUVZkb31VC7DFKsV8kuT6Coif6gwY` | Solana devnet | Fails on purpose: bound to the owner account, never registered. |
+| Test agent: card changed | `DhYK9ab73nHUcA1rqhf5RPvHZBVEL3eE9gkCRwEhNUtx` | Solana devnet | Fails on purpose: registered with its first card; the card it serves now names its badge, and that new hash was never pinned. |
 
 Each card is served byte for byte, so anyone can fetch it, hash it and compare with the registry. A card names its own badge only after the badge exists, so registration has three steps per agent: bind the wallet, register with the first card, then pin the card that carries its token address (`setAgentURI`).
 
-Both were registered on Concordium testnet on 3 December 2026. Every transaction, on CCDExplorer:
+All were registered on Concordium testnet on 3 December 2026. Every transaction, on CCDExplorer:
 
 | Agent | Badge | 1. Bind wallet (CIS-8) | 2. Register (CIS-8004) | 3. Pin card (`setAgentURI`) |
 |---|---|---|---|---|
 | Seller | `JyP9X8gWYrGYjfB3DkZch` (token 1708) | [`4380cf45`](https://ccdexplorer.io/testnet/transaction/4380cf456f851d6b3236d01588d173e637a8e6d6e6453b777a12575e96dfc7d4) | [`1b5935cf`](https://ccdexplorer.io/testnet/transaction/1b5935cf1de0f14f17f2b5c4f8a373f310f8adf392e28be69d0ea75c1def8f38) | [`56c0514c`](https://ccdexplorer.io/testnet/transaction/56c0514cbeb3cb337059dafa2ec1852a2a901931a3643f10e27429d8fc1291af) |
 | Buyer | `JyP9X9mzUsmUZnQoYUytX` (token 1709) | [`06950b61`](https://ccdexplorer.io/testnet/transaction/06950b618a65a1bd1fd8af673bb4aa29c81a346db5dd3cf5b7c2da03fc74d4bd) | [`4149802c`](https://ccdexplorer.io/testnet/transaction/4149802c61440a0a6f7b59420e347009564048712a6fedc9809de9ce60e29f34) | [`1c6339c3`](https://ccdexplorer.io/testnet/transaction/1c6339c31b98199f1b7bccd13ae72c4f3ae8f019f9895be14b168b1e5aac677f) |
+| Buyer on mainnet | `JyP9XE9vCymBtHMwCFfsH` (token 1713) | [`6f91362f`](https://ccdexplorer.io/testnet/transaction/6f91362fd4549850b455a40f1b321965f8a1205aaf4abc14e269e2563e13da9c) | [`a44f6e95`](https://ccdexplorer.io/testnet/transaction/a44f6e950c110e96debe123b01ea2d4705303b3666a8f0904aab49b01a30dec8) | [`50ac6f39`](https://ccdexplorer.io/testnet/transaction/50ac6f391ae8679fc478678e016df99b0e9acc1182ce06419c0523cd5eac8da1) |
+| Test: bound, no badge | none, on purpose | [`6ddeb293`](https://ccdexplorer.io/testnet/transaction/6ddeb29394df70442e4bf16928191d81ec01d823f87a58289b9619e253c42b13) | left undone | left undone |
+| Test: card changed | `JyP9XGLt52m3YXqZNN9G9` (token 1715) | [`5b539320`](https://ccdexplorer.io/testnet/transaction/5b5393203ae2cdd7e13bfb6da0876783ced28071327c4a2cc38de70f3b42ea46) | [`1b9b8126`](https://ccdexplorer.io/testnet/transaction/1b9b8126a65f2a732276e3740494bfa15669894157277efc08bce9404678f9b4) | left undone, so the card no longer matches |
 
 ## Concordium features used
 
@@ -108,13 +114,19 @@ Both were registered on Concordium testnet on 3 December 2026. Every transaction
 
 ## Check it in a minute
 
-In the browser: open https://api.afriradar.com/#agents and press **Our demo buyer**, then **A random wallet**, then **The seller, before you pay it**. From a terminal:
+In the browser: open https://api.afriradar.com/#agents and press **Our demo buyer**, **Our demo buyer, on mainnet**, **The seller, before you pay it**, then the two test agents and **A random wallet**. From a terminal:
 
 ```bash
 # 1. Is the demo buyer a verified agent? (free, no wallet)
 curl -s "https://api.afriradar.com/v1/agents/2VJtvNGAYZiFAejH4nVWDmw2pjoFtgEQsVFsAV2LpXTK?network=devnet"
 
-# 1b. Is the seller, the payTo in every 402, a verified agent? Check before you pay.
+# 1b. The same wallet on Solana mainnet: verified, so 300 questions an hour instead of 30
+curl -s "https://api.afriradar.com/v1/agents/2VJtvNGAYZiFAejH4nVWDmw2pjoFtgEQsVFsAV2LpXTK?network=mainnet"
+
+# 1c. The 402 says so before anyone pays: name the wallet, read the allowance in PAYMENT-REQUIRED
+curl -s -D - -o /dev/null -X POST https://api.afriradar.com/v1/ask -H 'content-type: application/json'   -H 'X-Concordium-Agent-Wallet: 2VJtvNGAYZiFAejH4nVWDmw2pjoFtgEQsVFsAV2LpXTK' --data '{"question":"Which fund grew fastest?"}'   | grep -i '^payment-required:' | cut -d' ' -f2 | tr -d '' | base64 -d | jq '.extensions["concordium-agent"].info'
+
+# 1d. Is the seller, the payTo in every 402, a verified agent? Check before you pay.
 curl -s "https://api.afriradar.com/v1/agents/CEunt52v96nuGTroYhigYhVQyZbDpaWZ69g6isL4BQT8?network=mainnet"
 
 # 2. Ask Concordium directly, without AfriRadar in the middle
@@ -131,23 +143,23 @@ Or open the [registration page](https://api.afriradar.com/concordium): it reads 
 
 ## What a failed check says
 
-A check that fails says which part failed, in the `reason` field of `/v1/agents/<wallet>` and on the page. Every row has a test.
+A check that fails says which part failed, in the `reason` field of `/v1/agents/<wallet>` and on the page. Every row has a test, and two of AfriRadar's own test agents fail on purpose, live.
 
 | What is wrong | What the check says |
 |---|---|
 | The wallet is bound to no Concordium account ([try a random wallet](https://api.afriradar.com/#agents)) | `this wallet is not bound to any Concordium account (CIS-8), and no agent is registered for it` |
-| Bound, but no agent registered for it | `this wallet is bound to the Concordium account <owner> (CIS-8), but no agent is registered for it` |
+| Bound, but no agent registered for it ([live test agent](https://api.afriradar.com/v1/agents/HesEzhNyj2f6RaKwUVZkb31VC7DFKsV8kuT6Coif6gwY?network=devnet)) | `this wallet is bound to the Concordium account <owner> (CIS-8), but no agent is registered for it` |
 | The agent was revoked or suspended | `the agent is <status>, not Active` |
 | A badge from another contract, or naming another token | `its badge is not from the trusted Concordium registry` |
 | The card does not name its badge or the trusted contracts | `the card does not name its badge or the trusted contracts` |
 | The card is served from another URL | `its card was not served from the URL anchored on chain` |
-| The card changed after it was pinned | `the agent's card does not match its on-chain hash` |
+| The card changed after it went on chain ([live test agent](https://api.afriradar.com/v1/agents/DhYK9ab73nHUcA1rqhf5RPvHZBVEL3eE9gkCRwEhNUtx?network=devnet): four checks pass, same bytes fails) | `the agent's card does not match its on-chain hash` |
 | The card, the agent and the binding name different owners | `the card, the agent and the wallet binding do not all name the same owner` |
 | The registry or the card's host did not answer | `the registry could not be read: ...`, or a reason ending `right now`, marked `transient: true`. It never verifies, is never kept, and is asked again on the next payment. |
 
 ## Tests
 
-`npm test` runs the whole API suite (242 tests). The Concordium tests are in `test/concordium.test.ts` and `test/app.test.ts`, named after what they defend, for example:
+`npm test` runs the whole API suite (244 tests). The Concordium tests are in `test/concordium.test.ts` and `test/app.test.ts`, named after what they defend, for example:
 
 - `verifies only when all five checks pass, asking for the badge verdict and the wallet's binding`
 - `says which half is missing when no agent is registered: the binding, or the badge`
