@@ -127,6 +127,8 @@ label { display: block; margin: 0 0 .45rem; font-size: .74rem; font-weight: 600;
 .answer th, .answer td, .data-table th, .data-table td { padding: .5rem .65rem; border-bottom: 1px solid var(--line-dark); text-align: left; }
 .data-table td, .data-table th { white-space: nowrap; overflow-wrap: normal; }
 .table-scroll { overflow-x: auto; }
+.data-table td.payer { white-space: normal; min-width: 12rem; }
+.data-table td.payer .tag { white-space: nowrap; margin: .1rem 0; }
 .bill { width: 100%; border-collapse: collapse; font-size: .88rem; }
 .bill td { padding: .45rem 0; border-bottom: 1px solid var(--line-dark); }
 .bill td:last-child { text-align: right; }
@@ -186,6 +188,16 @@ pre.json { max-height: 22rem; overflow: auto; margin: 0; padding: 1rem; border: 
 .progress { height: 4px; margin: .9rem 0 .4rem; border-radius: 2px; overflow: hidden; background: var(--line-dark); }
 .progress i { display: block; width: 0; height: 100%; background: var(--emerald); transition: width .2s; }
 .ok-text { color: var(--emerald); }
+.ccd-strip { background: var(--ink-2); border-bottom: 1px solid var(--line-dark); color: var(--white); font-size: .9rem; }
+.ccd-strip .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding-top: .65rem; padding-bottom: .65rem; }
+.ccd-strip a { color: var(--emerald); font-weight: 600; }
+.tag--bad { color: var(--bad); }
+.checks5 { display: grid; gap: .35rem; margin: .9rem 0; padding: 0; list-style: none; font-size: .92rem; }
+.checks5 li { display: flex; gap: .6rem; align-items: baseline; }
+.checks5 .tag { min-width: 3.6rem; text-align: center; }
+.agent-facts { display: grid; grid-template-columns: auto 1fr; gap: .35rem 1rem; margin: .9rem 0 0; font-size: .88rem; }
+.agent-facts dt { color: var(--mist); font: 600 .7rem/1.7 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+.agent-facts dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; }
 .bad-text { color: var(--bad); }
 .ledger-totals { display: flex; flex-wrap: wrap; gap: 1rem 2.5rem; margin: 0 0 1.25rem; font: 600 .9rem/1.4 var(--mono); color: var(--mist); }
 .ledger-totals b { color: var(--white); font-size: 1.35rem; }

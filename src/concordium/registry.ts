@@ -68,6 +68,11 @@ export type AgentCheck = {
     badgeValid: boolean | null;
     issues: string[];
   };
+  /**
+   * When no agent is registered: the wallet's CIS-8 binding, if it has one, so a wallet that is bound but
+   * has no badge reads differently from one Concordium has never seen. Undefined when not looked up.
+   */
+  binding?: { owner: string; status: string } | null;
   concordium: ConcordiumNet;
   checkedAt: string;
   /** True when the lookup could not finish (service or card host down): never stored, retried next time. */
@@ -204,7 +209,16 @@ export async function lookUpAgent(wallet: string, solanaNetwork: string, opts: {
     })) as { agent?: AgentRecord } & AgentRecord | null;
     const rec: AgentRecord | null = found ? (found.agent ?? found) : null;
     if (!rec || rec.token_id === undefined) {
-      return { ...base, verified: false, reason: "no Concordium agent is registered for this wallet", agent: null };
+      // Say which half is missing. If the binding cannot be read, the answer is still a plain no.
+      const bound = (await opts.rpc("owner_of_key", { network: net.network, external_key: key }).catch(() => undefined)) as { owner?: string; status?: string } | null | undefined;
+      if (bound === undefined) return { ...base, verified: false, reason: "no Concordium agent is registered for this wallet", agent: null };
+      const binding = bound && bound.owner ? { owner: String(bound.owner), status: String(bound.status ?? "unknown") } : null;
+      const reason = !binding
+        ? "this wallet is not bound to any Concordium account (CIS-8), and no agent is registered for it"
+        : binding.status === "Active"
+          ? `this wallet is bound to the Concordium account ${binding.owner} (CIS-8), but no agent is registered for it`
+          : `this wallet's CIS-8 binding to the Concordium account ${binding.owner} is ${binding.status}, and no agent is registered for it`;
+      return { ...base, verified: false, reason, agent: null, binding };
     }
     const tokenId = String(rec.token_id);
     const status = String(rec.status ?? "unknown");

@@ -24,6 +24,7 @@
     <a class="logo" href="/"><img src="/mark.svg" alt="" width="34" height="34">AfriRadar<small>Data API</small></a>
     <nav aria-label="Main">
       <a href="#try">Try it</a>
+      <a href="#agents">Concordium</a>
       <a href="#topup" class="topup-hint">Top up</a>
       <a href="#how">How it works</a>
       <a href="#proof">Proof</a>
@@ -37,6 +38,13 @@
 </header>
 
 <main>
+  <div class="ccd-strip">
+    <div class="wrap">
+      <span class="tag tag--live">Verified by Concordium</span>
+      <span>Payments stay on Solana. Concordium's Agent Registry says which agent is paying.</span>
+      <a href="#agents">Check the agent behind any wallet</a>
+    </div>
+  </div>
   <section class="band band--night hero">
     <div class="wrap">
       <div class="hero-grid">
@@ -153,6 +161,48 @@
             <p class="muted">The answer, the itemized bill and the Solana transaction appear here.</p>
           </div>
           <p class="disclaimer"><b>Disclaimer:</b> AfriRadar publishes data for information only. It is not investment advice. Past returns do not predict future returns.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band band--night" id="agents">
+    <div class="wrap">
+      <p class="eyebrow">Which agent is paying <span class="tag tag--live">Concordium testnet</span> <span class="tag tag--off">free, no wallet</span></p>
+      <h2 class="h-l">Check the agent behind any wallet</h2>
+      <p class="lead">A wallet is only a key. AfriRadar counts a paying Solana wallet as a verified agent only when it is bound to a Concordium account (CIS-8), holds an Active agent badge (CIS-8004), and passes the five checks Concordium set out for verifiers: trusted registry, Active, same URL, same card bytes, same owner. A verified agent paying on Solana mainnet that names its wallet may ask 300 questions an hour instead of 30, and its payments carry its badge in the ledger. Buyers can check AfriRadar the same way: the seller is the payTo in every 402.</p>
+      <div class="console">
+        <div class="controls">
+          <div class="field">
+            <label>Try one</label>
+            <div class="chips" id="agent-presets">
+              <button type="button" data-wallet="2VJtvNGAYZiFAejH4nVWDmw2pjoFtgEQsVFsAV2LpXTK" data-net="devnet">Our demo buyer</button>
+              <button type="button" data-wallet="CEunt52v96nuGTroYhigYhVQyZbDpaWZ69g6isL4BQT8" data-net="mainnet">The seller, before you pay it</button>
+              <button type="button" data-random="1" data-net="devnet">A random wallet</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="agent-wallet">Solana wallet</label>
+            <input id="agent-wallet" autocomplete="off" spellcheck="false" placeholder="Solana address" value="2VJtvNGAYZiFAejH4nVWDmw2pjoFtgEQsVFsAV2LpXTK">
+          </div>
+          <div class="field">
+            <label>The Solana network it pays on</label>
+            <div class="seg" role="group" aria-label="Solana network">
+              <button type="button" id="agent-net-devnet" aria-pressed="true">Devnet</button>
+              <button type="button" id="agent-net-mainnet" aria-pressed="false">Mainnet</button>
+            </div>
+          </div>
+          <button class="btn btn--gold" id="agent-check" type="button">Check this wallet</button>
+          <p class="wallet-line">Free, 60 checks an hour per visitor. As JSON: <a id="agent-json" href="/v1/agents/2VJtvNGAYZiFAejH4nVWDmw2pjoFtgEQsVFsAV2LpXTK?network=devnet">/v1/agents/&lt;wallet&gt;</a>. How our two agents were registered, read live from Concordium: <a href="/concordium">/concordium</a>.</p>
+        </div>
+        <div class="output" aria-live="polite">
+          <div class="out-head">
+            <span class="eyebrow" style="margin:0">Verdict</span>
+            <span class="out-status" id="agent-status">Pick a wallet and press Check.</span>
+          </div>
+          <div id="agent-result">
+            <p class="muted">The five checks, the badge, its owner and the wallet's question allowance appear here.</p>
+          </div>
         </div>
       </div>
     </div>

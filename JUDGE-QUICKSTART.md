@@ -2,6 +2,17 @@
 
 The API is live on **Solana mainnet for real USDC** and on devnet with free test USDC. The first real-USDC payments: data [3m6KcD...](https://explorer.solana.com/tx/3m6KcDXypfBW9TWsjzJTi2EFYHuWZSZzi2MWejF6ZdcNJjVTZCF7bUETnSeeuRg746wb2tbpN9VbVpdFKqopfX6D); analyst deposit [SoC3i4...](https://explorer.solana.com/tx/SoC3i4vuaTZuNczNEW6o5H1NWBgWiDiBKK2AE4SWPFwK12MT3VRZQg92BwJn1EMeDGyV7nPdtUr9eYnRm3eHPXS) and settlement of 0.004328 with the rest refunded [5XmChR...](https://explorer.solana.com/tx/5XmChRiNPYeeAM4tudd2DRFfFKEUXBrnzt5gW28DLdBHqc3rADkipJrpBvKBpzEvrpknjXaVmiKP4tYtxp6PEr72).
 
+## 0. Which agent is paying: Concordium (1 minute, no wallet)
+
+Payments stay on Solana; Concordium's Agent Registry says which agent is paying. Open https://api.afriradar.com/#agents.
+
+1. Press **Our demo buyer**. **What proves it:** all five checks pass (trusted registry, Active, same URL, same bytes, same owner), with its badge `JyP9X9mzUsmUZnQoYUytX` and its owner account. Press the badge to get Concordium's own verdict, with AfriRadar out of the middle.
+2. Press **A random wallet**. **What proves it:** a red verdict that says what is missing: the wallet is bound to no Concordium account and no agent is registered for it.
+3. Press **The seller, before you pay it**. That wallet is the `payTo` in every 402 (`CEunt52v96nuGTroYhigYhVQyZbDpaWZ69g6isL4BQT8`, Solana mainnet). **What proves it:** a buyer can check who receives the money before paying. AfriRadar's own badge, `JyP9X8gWYrGYjfB3DkZch`, passes the same five checks. Because this wallet is bound for Solana mainnet, the verdict also shows what a verified agent gets there: 300 questions an hour instead of a visitor's 30.
+4. In **Public ledger** on the same page, the demo buyer's payments carry a **Concordium agent** label that runs the check again.
+
+What makes the badge worth something: a buyer who names a verified wallet in `X-Concordium-Agent-Wallet` must pay from that wallet. A payment signed by any other wallet is refused after x402 verifies it and before anything settles, so nothing is charged. The mechanism, the six registry transactions and the tests: [CONCORDIUM.md](CONCORDIUM.md).
+
 Steps 1 to 3 use devnet so you spend nothing. Nothing needs an account, an API key or a wallet until step 4, and even there the page sends you free test USDC, or you can pay real USDC on mainnet.
 
 ## 1. Pay for data with no setup (1 minute)

@@ -363,7 +363,7 @@ describe("Concordium agents", () => {
         : null;
     }
     if (tool === "check_badge") return { agent_uri: "https://api.afriradar.com/a.json", on_chain: { agent_uri: "https://api.afriradar.com/a.json" }, checks: { on_chain_agent_found: true, status_active: true, card_fetched: true, hash_matches_on_chain: true, token_address_matches: true, contracts_match: true, owner_matches: true }, badge_valid: true, issues: [] };
-    if (tool === "owner_of_key") return { owner: "4mX6mBtX2FUgoW8hMio2hcjZsh57hcPG2gN9vTi71bYrb5FoTj", status: "Active" };
+    if (tool === "owner_of_key") return args.external_key.public_key_hex === solanaKeyHex(AGENT) ? { owner: "4mX6mBtX2FUgoW8hMio2hcjZsh57hcPG2gN9vTi71bYrb5FoTj", status: "Active" } : null;
     return null;
   };
   let ccd: Awaited<ReturnType<typeof createApp>>;
@@ -386,7 +386,11 @@ describe("Concordium agents", () => {
     const yes = await get(`/v1/agents/${AGENT}?network=mainnet`);
     expect(yes.status).toBe(200);
     expect(yes.body).toMatchObject({ verified: true, solanaNetwork: MAINNET, agent: { badge, status: "Active", cardMatches: true }, registry: { concordium: "testnet", cis8004: "12802,0", cis8: "12801,0" } });
-    expect((await get(`/v1/agents/${STRANGER}`)).body).toMatchObject({ verified: false, solanaNetwork: NETWORK, reason: "no Concordium agent is registered for this wallet" });
+    expect(yes.body.allowance).toEqual({ network: "mainnet", asksPerHour: VERIFIED_AGENT_ASKS_PER_HOUR, visitor: MAINNET_ASKS_PER_HOUR, verifiedAgent: VERIFIED_AGENT_ASKS_PER_HOUR });
+    expect((await get(`/v1/agents/${STRANGER}?network=mainnet`)).body.allowance.asksPerHour).toBe(MAINNET_ASKS_PER_HOUR);
+    // A devnet verdict never promises the mainnet allowance: only mainnet questions are limited.
+    expect((await get(`/v1/agents/${STRANGER}`)).body.allowance).toMatchObject({ network: "devnet", asksPerHour: null, note: expect.stringMatching(/no hourly limit/) });
+    expect((await get(`/v1/agents/${STRANGER}`)).body).toMatchObject({ verified: false, solanaNetwork: NETWORK, reason: "this wallet is not bound to any Concordium account (CIS-8), and no agent is registered for it", binding: null, agent: null });
     expect((await get(`/v1/agents/${AGENT}?network=testnet`)).status).toBe(400);
     expect((await get("/v1")).body.free).toContain("GET /v1/agents/:wallet");
   });

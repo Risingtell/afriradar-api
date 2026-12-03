@@ -511,6 +511,11 @@ export async function createApp(deps: Deps) {
       return c.json({
         ...check,
         registry: { concordium: net.network, cis8004: `${net.cis8004.index},${net.cis8004.subindex}`, cis8: `${net.cis8.index},${net.cis8.subindex}`, explorer: net.explorer },
+        // What naming this wallet in the header is worth, right now. Only mainnet questions are limited, and the
+        // ask checks the wallet's mainnet binding, so a devnet verdict never promises the mainnet allowance.
+        allowance: want === "mainnet"
+          ? { network: want, asksPerHour: check.transient ? null : check.verified ? VERIFIED_AGENT_ASKS_PER_HOUR : MAINNET_ASKS_PER_HOUR, visitor: MAINNET_ASKS_PER_HOUR, verifiedAgent: VERIFIED_AGENT_ASKS_PER_HOUR }
+          : { network: want, asksPerHour: null, visitor: MAINNET_ASKS_PER_HOUR, verifiedAgent: VERIFIED_AGENT_ASKS_PER_HOUR, note: `questions paid on ${want} have no hourly limit; the limit applies on Solana mainnet, to a wallet bound and registered for mainnet` },
         perk: `A verified agent that names its wallet in the ${AGENT_WALLET_HEADER} header may ask ${VERIFIED_AGENT_ASKS_PER_HOUR} mainnet questions an hour instead of ${MAINNET_ASKS_PER_HOUR}, and its payments carry its badge in the public ledger (/v1/payments).`,
       });
     });

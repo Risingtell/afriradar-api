@@ -1,5 +1,12 @@
 # AfriRadar Data API
 
+**Concordium Trusted Agents (Encode, December 2026): payments stay on Solana; Concordium decides which agent is paying.** A wallet that pays AfriRadar counts as a verified agent only when its key is bound to a Concordium account (CIS-8) and its Agent Registry badge (CIS-8004) passes the five checks from Workshop 6. A verified agent paying on Solana mainnet may ask 300 questions an hour instead of 30, and its payments carry its badge in the public ledger. Buyers check AfriRadar the same way before they pay.
+
+- Check the agent behind any wallet, in the browser, no wallet needed: [api.afriradar.com/#agents](https://api.afriradar.com/#agents)
+- How it works, every check, every registry transaction: [CONCORDIUM.md](CONCORDIUM.md)
+- Both agents' registration, read live from Concordium testnet: [api.afriradar.com/concordium](https://api.afriradar.com/concordium)
+- The registry on CCDExplorer: [contract 12802,0](https://ccdexplorer.io/testnet/contract/12802/0)
+
 African investment fund data, sold one request at a time over [x402](https://x402.org) on Solana. **Live on Solana mainnet for real USDC**, and on devnet with free test USDC for anyone who wants to try it without spending. A wallet pays a fraction of a cent in USDC and gets the data back with the Solana transaction that paid for it. There is no account, no API key and no subscription. An AI analyst answers plain-English questions and charges only for the data it reads, inside a spending cap the buyer sets on chain.
 
 The data comes from the regulators:
@@ -19,9 +26,9 @@ Both are read, checked and published by [afriradar.com](https://afriradar.com). 
 |---|---|
 | Live demo, no wallet needed | https://api.afriradar.com |
 | Verify it in five minutes | [JUDGE-QUICKSTART.md](JUDGE-QUICKSTART.md) |
-| Concordium: which agent is paying | [CONCORDIUM.md](CONCORDIUM.md), [registration page](https://api.afriradar.com/concordium) |
-| Demo video (2:47) | https://youtu.be/FgOMJ_PJU7A |
-| Pitch deck (PDF, 12 slides) | https://api.afriradar.com/deck.pdf |
+| Concordium: which agent is paying | [Check any wallet](https://api.afriradar.com/#agents), [CONCORDIUM.md](CONCORDIUM.md), [registration page](https://api.afriradar.com/concordium) |
+| Demo video, Solana x402 entry (2:47) | https://youtu.be/FgOMJ_PJU7A |
+| Pitch deck, Solana x402 entry (PDF, 12 slides) | https://api.afriradar.com/deck.pdf |
 | Catalog and prices (free JSON) | https://api.afriradar.com/v1 |
 | Public payment ledger | https://api.afriradar.com/v1/payments |
 | Live proof that Solana enforces the cap | https://api.afriradar.com/v1/proof/cap |
@@ -34,7 +41,7 @@ Both are read, checked and published by [afriradar.com](https://afriradar.com). 
 
 ## Judging criteria, mapped
 
-Best Use of x402 on Solana. Each claim links to something you can check.
+For the Encode Solana hackathon's Best Use of x402 on Solana track. Each claim links to something you can check. The Concordium entry is [CONCORDIUM.md](CONCORDIUM.md).
 
 | Criterion | What is built | Check it |
 |---|---|---|
@@ -136,7 +143,7 @@ See [`src/fund.ts`](src/fund.ts), [`web/fund.ts`](web/fund.ts) and [`test/fund.t
 
 ## Which agent is paying: Concordium
 
-Every paying wallet can be checked against Concordium's Agent Registry: is it bound to a verified Concordium account (CIS-8), does it hold an active agent badge (CIS-8004), and does its Agent Card still match the hash on chain? A verified agent that names its wallet gets 300 mainnet questions an hour instead of 30, and its payments carry its badge in the public ledger; the wallet that signs the payment must be the one it named, or nothing is charged. AfriRadar's own seller and buyer agents are registered the same way, so a buyer can check the `payTo` address before paying. Details, diagram and a one-minute check: [CONCORDIUM.md](CONCORDIUM.md).
+Every paying wallet can be checked against Concordium's Agent Registry: is it bound to a Concordium account (CIS-8), does it hold an active agent badge (CIS-8004), and does its Agent Card still match the hash on chain? A verified agent paying on Solana mainnet that names its wallet gets 300 questions an hour instead of 30, and its payments carry its badge in the public ledger; the wallet that signs the payment must be the one it named, or nothing is charged. AfriRadar's own seller and buyer agents are registered the same way, so a buyer can check the `payTo` address before paying. Details, diagram and a one-minute check: [CONCORDIUM.md](CONCORDIUM.md).
 
 ## Mainnet and devnet side by side
 
@@ -195,7 +202,7 @@ curl -i https://api.afriradar.com/v1/kenya/unit-trusts
 
 ```bash
 npm install
-npm test                 # 238 tests: data, Kenya, billing rules, facilitator storage, ledger, MCP, discovery, top-ups, SDK, chain verifier
+npm test                 # 240 tests: data, Kenya, billing rules, facilitator storage, ledger, MCP, discovery, top-ups, SDK, chain verifier, Concordium agent checks
 npm run typecheck
 ```
 

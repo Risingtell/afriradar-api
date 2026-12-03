@@ -24,7 +24,7 @@ type Net = keyof typeof NETS;
 const explorer = (tx: string, n: Net) => `https://explorer.solana.com/tx/${tx}${n === "mainnet" ? "" : "?cluster=devnet"}`;
 
 type Catalog = { dataWeek: string; payTo: string; networks?: { id: string }[]; categories: { id: string; name: string }[]; products: { id: string; method: string; path: string; scheme: string; price: string; mainnet?: { price: string; networkFee: string }; summary: string; example: string }[] };
-type LedgerRow = { tx: string | null; chain: Net; route: string; scheme: string; amount: string; usdc: number; payer: string | null; status: string; created_at: string; demo: boolean; monitor: boolean; explorer: string | null };
+type LedgerRow = { tx: string | null; chain: Net; route: string; scheme: string; amount: string; usdc: number; payer: string | null; status: string; created_at: string; demo: boolean; monitor: boolean; explorer: string | null; agent?: { verified: boolean; badge: string; check: string } | null };
 type Totals = { payments: number; usdc: number };
 
 let mode: "ask" | "buy" = "ask";
@@ -92,7 +92,7 @@ async function loadLedger() {
     $("ledger-totals").innerHTML = `<span><b>${l.settled.payments}</b> settled</span><span><b>${l.settled.usdc.toFixed(6)}</b> USDC</span>${main?.payments ? `<span><b>${main.payments}</b> on mainnet, real USDC, from ${main.payers} wallet${main.payers === 1 ? "" : "s"}</span>` : ""}<span><b>${l.visitors.payments}</b> paid from ${l.visitors.wallets} visitors' own wallets</span><span><b>${l.monitor.payments}</b> hourly checks</span>`;
     $("ledger-rows").innerHTML = l.recent.length
       ? l.recent
-          .map((r) => `<tr><td>${esc(r.created_at.replace("T", " ").slice(0, 19))}</td><td class="st-${esc(r.status)}">${esc(r.status)}</td><td>${esc(r.scheme)}</td><td>${r.usdc}</td><td>${esc(r.route)}</td><td>${r.payer ? esc(short(r.payer)) : ""}${r.demo ? ' <span class="tag tag--off">demo</span>' : ""}${r.monitor ? ' <span class="tag tag--off">monitor</span>' : ""}</td><td>${r.explorer ? `<a href="${esc(r.explorer)}" target="_blank" rel="noopener">${esc(short(r.tx ?? ""))}</a>` : ""}${r.chain === "mainnet" ? ' <span class="tag tag--live">mainnet</span>' : ""}</td></tr>`)
+          .map((r) => `<tr><td>${esc(r.created_at.replace("T", " ").slice(0, 19))}</td><td class="st-${esc(r.status)}">${esc(r.status)}</td><td>${esc(r.scheme)}</td><td>${r.usdc}</td><td>${esc(r.route)}</td><td class="payer">${r.payer ? esc(short(r.payer)) : ""}${r.demo ? ' <span class="tag tag--off">demo</span>' : ""}${r.monitor ? ' <span class="tag tag--off">monitor</span>' : ""}${r.agent?.verified ? ` <a class="tag tag--live" href="${esc(r.agent.check)}" title="Verified Concordium agent, badge ${esc(r.agent.badge)}">Concordium agent</a>` : ""}</td><td>${r.explorer ? `<a href="${esc(r.explorer)}" target="_blank" rel="noopener">${esc(short(r.tx ?? ""))}</a>` : ""}${r.chain === "mainnet" ? ' <span class="tag tag--live">mainnet</span>' : ""}</td></tr>`)
           .join("")
       : `<tr><td colspan="7">No payments yet. Make the first one above.</td></tr>`;
     // The hero shows a real purchase when there is one, not the hourly self-check: real USDC first.
@@ -113,6 +113,96 @@ async function loadLedger() {
     $("proof-tag").className = "tag tag--off";
   }
 }
+
+// ---------- which agent is paying: Concordium ----------
+type FiveChecks = { trustedRegistry: boolean; active: boolean; sameUrl: boolean; sameBytes: boolean; sameOwner: boolean };
+type AgentVerdict = {
+  verified: boolean; reason: string; checkedAt: string; transient?: boolean; error?: string;
+  binding?: { owner: string; status: string } | null;
+  agent: null | { tokenId: string; badge: string; owner: string; agentUri: string | null; status: string; checks: FiveChecks | null };
+  allowance?: { network: string; asksPerHour: number | null; visitor: number; verifiedAgent: number; note?: string };
+};
+const FIVE: [keyof FiveChecks, string, string][] = [
+  ["trustedRegistry", "Trusted registry", "the badge decodes to Concordium's CIS-8004 registry and this agent's own token"],
+  ["active", "Active", "the agent has not been revoked"],
+  ["sameUrl", "Same URL", "the card was fetched from the URL anchored on chain"],
+  ["sameBytes", "Same bytes", "the card's SHA-256 equals the hash on chain"],
+  ["sameOwner", "Same owner", "the card, the agent and the wallet's binding name one account"],
+];
+let agentNet: Net = "devnet";
+const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+function randomWallet(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  let n = 0n;
+  for (const b of bytes) n = n * 256n + BigInt(b);
+  let s = "";
+  while (n > 0n) { s = B58[Number(n % 58n)] + s; n /= 58n; }
+  for (const b of bytes) { if (b !== 0) break; s = `1${s}`; }
+  return s;
+}
+// Anyone can register an agent on the public registry, so its card URL is shown as a link only if it is a web address.
+function webUrl(u: string | null): string | null {
+  try {
+    return u && ["http:", "https:"].includes(new URL(u).protocol) ? u : null;
+  } catch {
+    return null;
+  }
+}
+function setAgentNet(n: Net) {
+  agentNet = n;
+  setPressed("agent-net-devnet", "agent-net-mainnet", n === "devnet");
+}
+async function checkAgentWallet() {
+  const wallet = $<HTMLInputElement>("agent-wallet").value.trim();
+  const st = $("agent-status");
+  const out = $("agent-result");
+  if (!wallet) { st.className = "out-status bad"; st.textContent = "Enter a Solana address."; return; }
+  const url = `/v1/agents/${encodeURIComponent(wallet)}?network=${agentNet}`;
+  $<HTMLAnchorElement>("agent-json").href = url;
+  st.className = "out-status";
+  st.textContent = "Asking Concordium's Agent Registry...";
+  const btn = $<HTMLButtonElement>("agent-check");
+  btn.disabled = true;
+  try {
+    const res = await fetch(url);
+    const v = (await res.json().catch(() => null)) as AgentVerdict | null;
+    if (!res.ok || !v) { st.className = "out-status bad"; st.textContent = v?.error ?? `HTTP ${res.status}`; out.innerHTML = ""; return; }
+    st.className = `out-status ${v.verified ? "ok" : "bad"}`;
+    st.textContent = v.verified ? "Verified Concordium agent" : v.transient ? "Could not check right now" : "Not a verified agent";
+    const a = v.agent;
+    const checks = a?.checks
+      ? `<ul class="checks5">${FIVE.map(([k, name, what], i) => `<li><span class="tag ${a.checks?.[k] ? "tag--live" : "tag--bad"}">${a.checks?.[k] ? "pass" : "fail"}</span><span><b>${i + 1}. ${name}:</b> ${what}</span></li>`).join("")}</ul>`
+      : "";
+    const facts = a
+      ? `<dl class="agent-facts"><dt>Badge</dt><dd><a href="https://agent-registry-mcp.concordium.com/v1/badge-check/${encodeURIComponent(a.badge)}" target="_blank" rel="noopener">${esc(a.badge)}</a> (token ${esc(a.tokenId)}, ${esc(a.status)})</dd><dt>Owner</dt><dd>${esc(a.owner)}</dd>${webUrl(a.agentUri) ? `<dt>Card</dt><dd><a href="${esc(a.agentUri)}" target="_blank" rel="noopener">${esc(a.agentUri)}</a></dd>` : ""}<dt>Checked</dt><dd>${esc(utc(v.checkedAt))}</dd></dl>`
+      : v.binding
+        ? `<dl class="agent-facts"><dt>Bound to</dt><dd>${esc(v.binding.owner)} (CIS-8, ${esc(v.binding.status)})</dd></dl>`
+        : "";
+    const al = v.allowance;
+    const allowance = !al
+      ? ""
+      : al.asksPerHour !== null
+        ? `<p class="small">Mainnet questions an hour when a buyer names this wallet: <b>${al.asksPerHour}</b> (${al.visitor} for any visitor, ${al.verifiedAgent} for a verified agent).</p>`
+        : al.network !== "mainnet"
+          ? `<p class="small">Questions paid on ${esc(al.network)} have no hourly limit. On Solana mainnet a visitor may ask ${al.visitor} an hour, and a verified agent bound and registered for mainnet ${al.verifiedAgent}.</p>`
+          : "";
+    const why = v.reason.charAt(0).toUpperCase() + v.reason.slice(1);
+    out.innerHTML = `<p>${esc(why)}.</p>${checks}${facts}${allowance}`;
+  } catch {
+    st.className = "out-status bad";
+    st.textContent = "Could not reach the API. Try again.";
+  } finally {
+    btn.disabled = false;
+  }
+}
+$("agent-net-devnet").addEventListener("click", () => setAgentNet("devnet"));
+$("agent-net-mainnet").addEventListener("click", () => setAgentNet("mainnet"));
+$("agent-check").addEventListener("click", () => void checkAgentWallet());
+$("agent-presets").querySelectorAll<HTMLButtonElement>("button").forEach((b) => b.addEventListener("click", () => {
+  $<HTMLInputElement>("agent-wallet").value = b.dataset.random ? randomWallet() : (b.dataset.wallet ?? "");
+  setAgentNet((b.dataset.net as Net) ?? "devnet");
+  void checkAgentWallet();
+}));
 
 // ---------- reliability ----------
 type CheckRow = { at: string; kind: "data" | "ask"; ok: boolean; ms: number; explorer: string | null; detail: string | null };

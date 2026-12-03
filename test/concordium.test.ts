@@ -77,6 +77,21 @@ describe("looking a paying wallet up in the Agent Registry", () => {
     expect(solanaKeyHex(WALLET)).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  it("says which half is missing when no agent is registered: the binding, or the badge", async () => {
+    const none = await lookUpAgent(WALLET, NETWORK, { rpc: fakeRpc({ agent_by_external_reference: null, owner_of_key: null }).rpc });
+    expect(none).toMatchObject({ verified: false, agent: null, binding: null, reason: "this wallet is not bound to any Concordium account (CIS-8), and no agent is registered for it" });
+    const bound = await lookUpAgent(WALLET, NETWORK, { rpc: fakeRpc({ agent_by_external_reference: null, owner_of_key: { owner: OWNER_ACCT, status: "Active" } }).rpc });
+    expect(bound).toMatchObject({ verified: false, agent: null, binding: { owner: OWNER_ACCT, status: "Active" }, reason: `this wallet is bound to the Concordium account ${OWNER_ACCT} (CIS-8), but no agent is registered for it` });
+    expect(bound.transient).toBeUndefined();
+    // A revoked binding is named as revoked, never as a binding that counts.
+    const revoked = await lookUpAgent(WALLET, NETWORK, { rpc: fakeRpc({ agent_by_external_reference: null, owner_of_key: { owner: OWNER_ACCT, status: "Revoked" } }).rpc });
+    expect(revoked).toMatchObject({ binding: { owner: OWNER_ACCT, status: "Revoked" }, reason: `this wallet's CIS-8 binding to the Concordium account ${OWNER_ACCT} is Revoked, and no agent is registered for it` });
+    // If the binding cannot be read, the answer is still a plain no.
+    const unread = await lookUpAgent(WALLET, NETWORK, { rpc: fakeRpc({ agent_by_external_reference: null, owner_of_key: new Error("down") }).rpc });
+    expect(unread).toMatchObject({ verified: false, reason: "no Concordium agent is registered for this wallet" });
+    expect(unread.binding).toBeUndefined();
+  });
+
   it("verifies only when all five checks pass, asking for the badge verdict and the wallet's binding", async () => {
     const { rpc, calls } = fakeRpc(healthy());
     const c = await lookUpAgent(WALLET, NETWORK, { rpc, now: T0 });
@@ -89,7 +104,7 @@ describe("looking a paying wallet up in the Agent Registry", () => {
   });
 
   it("does not verify a wallet with no agent, or a revoked agent, and fetches no card for a revoked one", async () => {
-    expect((await lookUpAgent(WALLET, NETWORK, { rpc: fakeRpc({}).rpc })).reason).toMatch(/no Concordium agent/);
+    expect((await lookUpAgent(WALLET, NETWORK, { rpc: fakeRpc({}).rpc })).reason).toMatch(/no agent is registered/);
     const { rpc, calls } = fakeRpc(healthy({ agent_by_external_reference: record({ status: "Revoked" }) }));
     expect(await lookUpAgent(WALLET, NETWORK, { rpc })).toMatchObject({ verified: false, reason: "the agent is Revoked, not Active", agent: { checks: null } });
     expect(calls.map((x) => x.tool)).toEqual(["agent_by_external_reference"]);
