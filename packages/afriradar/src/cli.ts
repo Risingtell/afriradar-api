@@ -2,6 +2,7 @@
 // afriradar: buy African fund data (SEC Nigeria, CMA Kenya) from the terminal, paid in USDC on Solana (devnet, or mainnet with --mainnet).
 import { createSolanaRpc, address } from "@solana/kit";
 import { createAfriRadar, AfriRadarError, DEFAULT_BASE_URL, DEVNET_RPC, MAINNET_RPC, type Category, type RankBy } from "./client.js";
+import { progressLine } from "./progress.js";
 import { verify, USDC_DEVNET, USDC_MAINNET } from "./verify.js";
 import { createWallet, DEFAULT_WALLET, loadSigner } from "./wallet.js";
 
@@ -11,7 +12,7 @@ Free
   afriradar catalog                     products, prices, payee, data week
   afriradar search <words>              find fund ids (Nigeria) and scheme ids (Kenya) by name
   afriradar overview                    categories, fund counts, median yields
-  afriradar verify                      recount every payment from the chain and check the API's ledger
+  afriradar verify [--rpc <url>]        recount every payment from the chain and check the API's ledger
 
 Paid (your wallet pays; each prints its Solana transaction)
   afriradar top <category> [--by yield_ytd|yield_wtd|nav|unitholders] [--limit N]   $0.002
@@ -41,6 +42,11 @@ function parseArgs(argv: string[]) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith("--")) {
+      const eq = a.indexOf("=");
+      if (eq > 2 && !SWITCHES.has(a.slice(2, eq))) {
+        flags[a.slice(2, eq)] = a.slice(eq + 1);
+        continue;
+      }
       const next = argv[i + 1];
       if (!SWITCHES.has(a.slice(2)) && next !== undefined && !next.startsWith("--")) {
         flags[a.slice(2)] = next;
@@ -49,6 +55,20 @@ function parseArgs(argv: string[]) {
     } else pos.push(a);
   }
   return { pos, flags };
+}
+
+/**
+ * The RPC named for `verify` with --rpc or AFRIRADAR_RPC, if any. An unusable one is refused, never swapped for the
+ * default: whoever names an RPC may be doing it to avoid ours. Its address is not repeated, because it can hold a key.
+ */
+function namedRpc(flag: string | true | undefined, example: string): string | undefined {
+  const named = flag ?? (process.env.AFRIRADAR_RPC || undefined); // `true` is a --rpc with nothing after it
+  if (named === undefined) return undefined;
+  const url = typeof named === "string" && URL.canParse(named) ? new URL(named) : undefined;
+  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) {
+    throw new Error(`the RPC must be a full address with no username or password in it, such as ${example}`);
+  }
+  return named as string;
 }
 
 const pct = (v: unknown) => (typeof v === "number" ? `${(v * 100).toFixed(2)}%` : "n/a");
@@ -60,7 +80,8 @@ async function main() {
   const json = flags.json === true;
   const baseUrl = typeof flags.api === "string" ? flags.api : process.env.AFRIRADAR_API ?? DEFAULT_BASE_URL;
   const network = flags.mainnet === true ? "mainnet" : "devnet";
-  const rpcUrl = typeof flags.rpc === "string" ? flags.rpc : process.env.AFRIRADAR_RPC ?? (network === "mainnet" ? MAINNET_RPC : DEVNET_RPC);
+  const publicRpc = network === "mainnet" ? MAINNET_RPC : DEVNET_RPC;
+  const rpcUrl = typeof flags.rpc === "string" ? flags.rpc : process.env.AFRIRADAR_RPC ?? publicRpc;
   const out = (human: string, data: unknown) => console.log(json ? JSON.stringify(data, null, 2) : human);
 
   if (!cmd || cmd === "help" || flags.help) return console.log(HELP);
@@ -78,18 +99,33 @@ async function main() {
   }
 
   if (cmd === "verify") {
-    const r = await verify({ baseUrl, rpcUrl, network });
+    // Solana's free devnet server allows about one transaction read a second, so recounting every devnet payment there takes
+    // most of an hour. Unless told which RPC to use, devnet is read through the API's own relay, as on the demo page, and the
+    // output says so. Mainnet has few payments and is read from Solana's own server.
+    const named = namedRpc(flags.rpc, publicRpc);
+    const viaRelay = named === undefined && network === "devnet";
+    const readRpc = viaRelay ? `${baseUrl.replace(/\/$/, "")}/rpc` : named ?? publicRpc;
+    const readThrough = viaRelay ? readRpc : new URL(readRpc).host; // an RPC address can hold its owner's key, so only the host is shown
+    console.error(`Reading Solana ${network} through ${viaRelay ? `the API's own read-only relay, ${readThrough}` : readThrough}`);
+    if (viaRelay) console.error(`To check without going through us, add --rpc with any Solana devnet RPC that keeps full history. Solana's own, ${DEVNET_RPC}, is free but slow.`);
+    const progress = progressLine();
+    const r = await verify({ baseUrl, rpcUrl: readRpc, network, onProgress: progress.show }).finally(progress.end);
+    const notFound = r.missing.filter((m) => m.chainAmount === null).length;
     out(
       [
         `network         Solana ${r.network}`,
+        `read through    ${viaRelay ? `the API's own relay, ${readThrough}` : readThrough}`,
         `treasury        ${r.treasury} (USDC account ${r.tokenAccount})`,
         `on chain        ${r.chain.receipts} payments, ${r.chain.usdc} USDC`,
         `API ledger      ${r.ledger.settled} settled, ${r.ledger.usdc} USDC`,
         `matched         ${r.matched} of ${r.ledger.settled} ledger rows found on chain for the exact amount`,
         `not on ledger   ${r.unlisted.length} on-chain payments (test runs against other deployments)`,
-        r.ok ? "OK: every payment the API claims is on chain." : `FAIL: ${r.missing.length} ledger rows are not backed by the chain:\n${r.missing.map((m) => `  ${m.tx} ledger ${m.ledgerAmount} chain ${m.chainAmount}`).join("\n")}`,
+        r.ok
+          ? `OK: every payment the API claims is on chain${viaRelay ? ", as read through its own relay. To check without it, add --rpc <url>." : "."}`
+          : `FAIL: ${r.missing.length} ledger rows are not backed by the chain:\n${r.missing.map((m) => `  ${m.tx} ledger ${m.ledgerAmount} chain ${m.chainAmount}`).join("\n")}`,
+        ...(notFound ? [`${notFound} of these showed no payment at all. Either it was never made, or this RPC no longer holds it: some keep only recent transactions. Look one up on https://explorer.solana.com to see which.`] : []),
       ].join("\n"),
-      r,
+      { ...r, readThrough },
     );
     process.exitCode = r.ok ? 0 : 1;
     return;

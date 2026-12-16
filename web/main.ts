@@ -307,7 +307,7 @@ async function recount(all: boolean) {
     }
     bar.style.width = "100%";
   } catch (e) {
-    out.innerHTML = `<span class="bad-text">Could not finish: ${esc((e as Error).message)}.</span> Try the other RPC, or <code>npx afriradar verify</code>.`;
+    out.innerHTML = `<span class="bad-text">Could not finish: ${esc((e as Error).message)}.</span> Try the other RPC, or <code>npx afriradar verify ${network === "mainnet" ? "--mainnet" : "--rpc &lt;url&gt;"}</code>.`;
   } finally {
     buttons.forEach((b) => (b.disabled = false));
   }

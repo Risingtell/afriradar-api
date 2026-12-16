@@ -84,16 +84,18 @@ If `npm audit` in your project flags zod (GHSA-mrhx-c7xc-m3w5): afriradar itself
 }
 ```
 
-The agent gets 8 tools (`afriradar_search`, `afriradar_overview`, `afriradar_top`, `afriradar_category`, `afriradar_fund`, `afriradar_history`, `afriradar_compare`, `afriradar_ask`). Paid tool results include the Solana transaction and the session's spend so far. The budget stops spending at the limit you set. Add `"--mainnet"` to `args` to pay with real USDC.
+The agent gets 10 tools (`afriradar_search`, `afriradar_overview`, `afriradar_top`, `afriradar_category`, `afriradar_fund`, `afriradar_history`, `afriradar_compare`, `afriradar_kenya`, `afriradar_kenya_scheme`, `afriradar_ask`). Paid tool results include the Solana transaction and the session's spend so far. The budget stops spending at the limit you set. Add `"--mainnet"` to `args` to pay with real USDC.
 
 ## Check the books yourself
 
 ```bash
-npx afriradar verify             # devnet
+npx afriradar verify             # devnet, about 30 seconds once installed
 npx afriradar verify --mainnet   # the real-USDC payments
 ```
 
-`verify` reads every transaction that paid the AfriRadar treasury straight from Solana, then checks the API's public ledger (`GET /v1/payments`) against it. It fails if the ledger lists a payment the chain does not show for the exact amount.
+`verify` reads every transaction that paid the AfriRadar treasury on Solana, then checks the API's public ledger (`GET /v1/payments`) against it. It fails if the ledger lists a payment the chain does not show for the exact amount.
+
+It shows its progress and names the server it read through. Mainnet is read from Solana's own public server. Devnet goes through the API's read-only relay by default, because Solana's free devnet server allows about one transaction read a second. To check without going through the API, add `--rpc <url>` with any Solana RPC for that network that keeps full history.
 
 ## Options
 

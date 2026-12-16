@@ -58,6 +58,20 @@ describe("verify", () => {
     expect(r).toMatchObject({ ok: true, matched: 7 });
   }, 20_000);
 
+  it("reads one at a time from a node that refuses batches, and still reports any other fault", async () => {
+    const chain = { a: 1000, b: 2000, c: 3000 };
+    const w = world(Object.entries(chain).map(([tx, amount]) => ({ tx, amount })), chain);
+    const single = (init?: RequestInit) => !Array.isArray(JSON.parse(String(init?.body ?? "null")));
+    const refusal = { jsonrpc: "2.0", error: { code: -32403, message: "Batch requests are only available for paid plans" } };
+    const noBatches = (async (url: string, init?: RequestInit) => (single(init) ? w.fake(url, init) : Response.json(refusal, { status: 403 }))) as unknown as typeof fetch;
+    const seen: number[] = [];
+    const r = await verify({ baseUrl: "https://api.test", rpcUrl: "https://rpc.test", fetch: noBatches, onProgress: (done) => seen.push(done) });
+    expect(r).toMatchObject({ ok: true, matched: 3 });
+    expect(seen).toEqual([1, 2, 3]);
+    const broken = (async (url: string, init?: RequestInit) => (String(init?.body).includes("getTransaction") ? new Response("down", { status: 502 }) : w.fake(url, init))) as unknown as typeof fetch;
+    await expect(verify({ baseUrl: "https://api.test", rpcUrl: "https://rpc.test", fetch: broken })).rejects.toThrow("getTransaction: HTTP 502");
+  });
+
   it("checks only the latest rows in the quick check", async () => {
     const { verifyRecent } = await import("../src/verify.js");
     const w = world([{ tx: "new", amount: 1000 }, { tx: "bad", amount: 7 }, { tx: "old", amount: 3000 }], { new: 1000, bad: 2000, old: 3000 });

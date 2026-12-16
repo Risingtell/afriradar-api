@@ -109,7 +109,7 @@ export async function chainReceipts(
 
 type Reads = { rpc: Rpc; batch?: Batch; batchSize?: number; onProgress?: Progress };
 
-/** Fetches transactions in batches. A rate-limited batch is retried at half the size, down to one at a time. */
+/** Fetches transactions in batches. A batch the node turns down is retried at half the size, down to one at a time: free plans may limit batches or refuse them. */
 async function fetchTransactions(sigs: string[], r: Reads): Promise<Tx[]> {
   const params = (sig: string) => [sig, { encoding: "jsonParsed", commitment: "confirmed", maxSupportedTransactionVersion: 0 }];
   const out: Tx[] = [];
@@ -122,8 +122,8 @@ async function fetchTransactions(sigs: string[], r: Reads): Promise<Tx[]> {
       i += chunk.length;
       r.onProgress?.(i, sigs.length);
     } catch (e) {
-      if (size > 1 && /429|rate limit|too many/i.test(String(e))) {
-        size = Math.max(1, size >> 1);
+      if (size > 1) {
+        size >>= 1;
         continue;
       }
       throw e;

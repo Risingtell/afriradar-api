@@ -38,8 +38,10 @@ In **Public ledger**, press **Check the latest 50**, or **Recount everything**. 
 
 ```bash
 npx afriradar verify --mainnet   # the real-USDC payments
-npx afriradar verify             # devnet
+npx afriradar verify             # devnet, about 30 seconds once installed
 ```
+
+It shows its progress and names the server it read through. Mainnet is read from Solana's own public server. Devnet has far more payments, so, like the page, it goes through our read-only relay by default: Solana's free devnet server allows about one transaction read a second. To check devnet without going through us, add `--rpc` and any Solana devnet RPC that keeps full history.
 
 ## 4. Pay from your own wallet (2 minutes)
 
