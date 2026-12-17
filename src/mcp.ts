@@ -3,7 +3,7 @@
 // x402 payments carried inside MCP (@x402/mcp): the first call returns the price, the agent's x402
 // MCP client pays in _meta and calls again, and the settlement lands in the same public ledger.
 // The analyst is metered (x402 upto) and stays on HTTP: POST /v1/ask.
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import type { x402ResourceServer } from "@x402/core/server";
 import type { Network } from "@x402/core/types";
 import { declareDiscoveryExtension } from "@x402/extensions/bazaar";
@@ -15,6 +15,7 @@ import { CATEGORIES, isCategory } from "./data/model.js";
 import * as kenya from "./data/kenya.js";
 import * as q from "./data/queries.js";
 import { TOPUP_SOURCES, TopupError, visitorOf, type TopupService } from "./topup.js";
+import { MAINNET_CLOSED, isMainnet, metaNetwork } from "./geo.js";
 
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 export const MCP_SERVER = { name: "afriradar", version: "1.0.0" };
@@ -191,10 +192,8 @@ const asResult = (data: unknown): ToolResult => ({
 const errorResult = (message: string, data?: Record<string, unknown>): ToolResult => ({ content: [{ type: "text", text: message }], ...(data ? { structuredContent: data } : {}), isError: true });
 
 /** `networks`: where paid tools accept payment, devnet first. */
-export function mountMcp(app: Hono, opts: { db: Db; resourceServer: x402ResourceServer; treasury: string; networks: Network[]; status: () => Promise<unknown>; topup?: TopupService; priceOn?: Pricer }) {
+export function mountMcp(app: Hono, opts: { db: Db; resourceServer: x402ResourceServer; treasury: string; networks: Network[]; status: () => Promise<unknown>; topup?: TopupService; priceOn?: Pricer; closedHere?: (c: Context) => boolean }) {
   const priceOn: Pricer = opts.priceOn ?? (async (_n, _s, list) => list);
-  const tools = mcpTools(opts.db, { status: opts.status, networks: opts.networks, topup: opts.topup });
-  const byName = new Map(tools.map((t) => [t.name, t]));
 
   const plain = (t: McpTool, visitor = "local") => async (args: Args): Promise<ToolResult> => {
     try {
@@ -204,41 +203,51 @@ export function mountMcp(app: Hono, opts: { db: Db; resourceServer: x402Resource
       throw e;
     }
   };
-  // Paid handlers are built on first use, after the resource server has its facilitator's kinds, and
-  // rebuilt when the mainnet network fee moves (it follows the SOL price in steps).
-  let paidHandlers: Promise<Map<string, (args: Args, extra: { _meta?: Record<string, unknown> }) => Promise<ToolResult>>> | undefined;
-  let builtFor = "";
-  const paid = async () => {
-    const key = (await Promise.all(opts.networks.map((n) => priceOn(n, "exact", 0)))).join(",");
-    if (key !== builtFor) {
-      paidHandlers = undefined;
-      builtFor = key;
-    }
-    return build();
-  };
-  const build = () =>
-    (paidHandlers ??= (async () => {
-      const out = new Map<string, (args: Args, extra: { _meta?: Record<string, unknown> }) => Promise<ToolResult>>();
-      for (const t of tools.filter((x) => x.price)) {
-        const accepts = (await Promise.all(opts.networks.map(async (network) => opts.resourceServer.buildPaymentRequirements({ scheme: "exact", network, payTo: opts.treasury, price: usd(await priceOn(network, "exact", t.price as number)) })))).flat();
-        const wrap = createPaymentWrapper(opts.resourceServer, {
-          accepts,
-          resource: { url: `mcp://tool/${t.name}`, description: t.description, mimeType: "application/json" },
-          extensions: declareDiscoveryExtension({ toolName: t.name, description: t.description, transport: "streamable-http", inputSchema: t.inputSchema }),
-        });
-        out.set(t.name, wrap(plain(t)) as unknown as (args: Args, extra: { _meta?: Record<string, unknown> }) => Promise<ToolResult>);
+  type Paid = (args: Args, extra: { _meta?: Record<string, unknown> }) => Promise<ToolResult>;
+  // One set of tools per list of networks: every network, and, for visitors where real USDC is off
+  // (src/geo.ts), devnet only and no top-ups, so the catalog, the tool list and each price agree.
+  const surface = (networks: Network[], topup?: TopupService) => {
+    const tools = mcpTools(opts.db, { status: opts.status, networks, topup });
+    const byName = new Map(tools.map((t) => [t.name, t]));
+    // Paid handlers are built on first use, after the resource server has its facilitator's kinds, and
+    // rebuilt when the mainnet network fee moves (it follows the SOL price in steps).
+    let paidHandlers: Promise<Map<string, Paid>> | undefined;
+    let builtFor = "";
+    const build = () =>
+      (paidHandlers ??= (async () => {
+        const out = new Map<string, Paid>();
+        for (const t of tools.filter((x) => x.price)) {
+          const accepts = (await Promise.all(networks.map(async (network) => opts.resourceServer.buildPaymentRequirements({ scheme: "exact", network, payTo: opts.treasury, price: usd(await priceOn(network, "exact", t.price as number)) })))).flat();
+          const wrap = createPaymentWrapper(opts.resourceServer, {
+            accepts,
+            resource: { url: `mcp://tool/${t.name}`, description: t.description, mimeType: "application/json" },
+            extensions: declareDiscoveryExtension({ toolName: t.name, description: t.description, transport: "streamable-http", inputSchema: t.inputSchema }),
+          });
+          out.set(t.name, wrap(plain(t)) as unknown as Paid);
+        }
+        return out;
+      })().catch((e) => {
+        paidHandlers = undefined;
+        throw e;
+      }));
+    const paid = async () => {
+      const key = (await Promise.all(networks.map((n) => priceOn(n, "exact", 0)))).join(",");
+      if (key !== builtFor) {
+        paidHandlers = undefined;
+        builtFor = key;
       }
-      return out;
-    })().catch((e) => {
-      paidHandlers = undefined;
-      throw e;
-    }));
+      return build();
+    };
+    return { tools, byName, paid };
+  };
+  const open = surface(opts.networks, opts.topup);
+  const devnetOnly = opts.closedHere ? surface(opts.networks.filter((n) => !isMainnet(n)), undefined) : open;
 
   type Rpc = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
   const reply = (id: Rpc["id"], result: unknown) => ({ jsonrpc: "2.0", id: id ?? null, result });
   const fail = (id: Rpc["id"], code: number, message: string) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
 
-  async function handle(m: Rpc, visitor: string) {
+  async function handle(m: Rpc, visitor: string, closed = false) {
     const params = m.params ?? {};
     switch (m.method) {
       case "initialize": {
@@ -253,12 +262,16 @@ export function mountMcp(app: Hono, opts: { db: Db; resourceServer: x402Resource
       case "ping":
         return reply(m.id, {});
       case "tools/list":
-        return reply(m.id, { tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) });
+        return reply(m.id, { tools: (closed ? devnetOnly : open).tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) });
       case "tools/call": {
         const name = String(params.name ?? "");
+        const { byName, paid } = closed ? devnetOnly : open;
         const tool = byName.get(name);
+        if (!tool && closed && open.byName.has(name)) return reply(m.id, errorResult(MAINNET_CLOSED)); // a top-up tool
         if (!tool) return fail(m.id, -32602, `unknown tool ${name}`);
         const args = (params.arguments ?? {}) as Args;
+        // No real USDC from Nigeria (src/geo.ts): a mainnet payment is refused before it is checked.
+        if (closed && tool.price && isMainnet(metaNetwork(params._meta as Record<string, unknown> | undefined))) return reply(m.id, errorResult(MAINNET_CLOSED));
         const result = tool.price ? await (await paid()).get(name)!(args, { _meta: params._meta as Record<string, unknown> | undefined }) : await plain(tool, visitor)(args);
         return reply(m.id, result);
       }
@@ -276,7 +289,8 @@ export function mountMcp(app: Hono, opts: { db: Db; resourceServer: x402Resource
     const messages = Array.isArray(body) ? body : [body];
     // Notifications and client responses carry no id and get no reply.
     const visitor = visitorOf(c);
-    const replies = (await Promise.all(messages.filter((m) => m.method && m.id !== undefined && m.id !== null).map((m) => handle(m, visitor)))).filter(Boolean);
+    const closed = opts.closedHere?.(c) ?? false;
+    const replies = (await Promise.all(messages.filter((m) => m.method && m.id !== undefined && m.id !== null).map((m) => handle(m, visitor, closed)))).filter(Boolean);
     if (!replies.length) return c.body(null, 202);
     return c.json(Array.isArray(body) ? replies : replies[0]);
   });

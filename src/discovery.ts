@@ -1,7 +1,7 @@
 // x402 Bazaar discovery: every paid HTTP route declares how to call it (inputs, path parameters,
 // body), so its 402 carries machine-readable instructions an agent can follow. /discovery/resources
 // lists the HTTP products and the paid MCP tools in the Bazaar listing format.
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import type { x402ResourceServer } from "@x402/core/server";
 import type { Network, PaymentRequirements } from "@x402/core/types";
 import { declareDiscoveryExtension } from "@x402/extensions/bazaar";
@@ -9,6 +9,7 @@ import { PRODUCTS, usd, type ProductId } from "./catalog.js";
 import { CATEGORIES } from "./data/model.js";
 import type { McpTool } from "./mcp.js";
 import type { Pricer } from "./app.js";
+import { withoutMainnet } from "./geo.js";
 
 const BASE = "https://api.afriradar.com";
 const CATEGORY = { type: "string", enum: Object.keys(CATEGORIES) };
@@ -44,11 +45,15 @@ export const discoveryExtension = (id: ProductId) => declareDiscoveryExtension(D
 const LIVE_ONLY = ["recentBlockhash", "lastValidBlockHeight", "recentSlot"];
 const forListing = (r: PaymentRequirements) => ({ ...r, extra: Object.fromEntries(Object.entries(r.extra ?? {}).filter(([k]) => !LIVE_ONLY.includes(k))) });
 
-export function mountDiscovery(app: Hono, opts: { resourceServer: x402ResourceServer; treasury: string; networks: Network[]; tools: McpTool[]; now: () => Date; priceOn?: Pricer }) {
+type Body = { x402Version: number; items: { accepts: { network: string }[] }[]; pagination: { limit: number; offset: number; total: number } };
+
+export function mountDiscovery(app: Hono, opts: { resourceServer: x402ResourceServer; treasury: string; networks: Network[]; tools: McpTool[]; now: () => Date; priceOn?: Pricer; closedHere?: (c: Context) => boolean }) {
   const priceOn: Pricer = opts.priceOn ?? (async (_n, _s, list) => list);
-  let cached: { at: number; body: unknown } | undefined;
+  // Where real USDC is off (src/geo.ts) the listing offers devnet only.
+  const shown = (c: Context, body: Body) => (opts.closedHere?.(c) ? withoutMainnet(body) : body);
+  let cached: { at: number; body: Body } | undefined;
   app.get("/discovery/resources", async (c) => {
-    if (cached && Date.now() - cached.at < 10 * 60_000) return c.json(cached.body);
+    if (cached && Date.now() - cached.at < 10 * 60_000) return c.json(shown(c, cached.body));
     const lastUpdated = opts.now().toISOString();
     const accepts = async (scheme: "exact" | "upto", price: number) =>
       (await Promise.all(opts.networks.map(async (network) => opts.resourceServer.buildPaymentRequirements({ scheme, network, payTo: opts.treasury, price: usd(await priceOn(network, scheme, price)) })))).flat().map(forListing);
@@ -84,8 +89,8 @@ export function mountDiscovery(app: Hono, opts: { resourceServer: x402ResourceSe
       })),
     );
     const items = [...http, ...mcp];
-    const body = { x402Version: 2, items, pagination: { limit: items.length, offset: 0, total: items.length } };
+    const body: Body = { x402Version: 2, items, pagination: { limit: items.length, offset: 0, total: items.length } };
     cached = { at: Date.now(), body };
-    return c.json(body);
+    return c.json(shown(c, body));
   });
 }

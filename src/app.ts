@@ -22,6 +22,7 @@ import { mountDemo } from "./demo.js";
 import { discoveryExtension, mountDiscovery } from "./discovery.js";
 import { mountFaucet } from "./faucet.js";
 import { TOPUP_ROUTES, topupService, mountTopup } from "./topup.js";
+import { MAINNET_CLOSED, mainnetClosed, rememberCountry } from "./geo.js";
 import { bump, hourOf } from "./limits.js";
 import { mcpTools, mountMcp } from "./mcp.js";
 import { monitorStatus } from "./monitor.js";
@@ -391,6 +392,7 @@ export async function createApp(deps: Deps) {
 
   const app = new Hono();
   app.use("*", cors({ origin: "*", exposeHeaders: ["PAYMENT-REQUIRED", "PAYMENT-RESPONSE"], allowHeaders: ["Content-Type", "PAYMENT-SIGNATURE", "X-PAYMENT", AGENT_WALLET_HEADER] }));
+  app.use("*", rememberCountry); // before the body limiter, which may rebuild the request (src/geo.ts)
   // Every body this API takes is small JSON (a question, an MCP call, an address), and only POST routes
   // read one. Refusing anything larger, even sent without a length, keeps a huge body from reaching any
   // parser. POST only: the limiter rebuilds a request it had to read, which a GET or HEAD cannot be. A
@@ -412,27 +414,53 @@ export async function createApp(deps: Deps) {
     return c.json({ error: "internal error, you were not charged" }, 500);
   });
 
+  // No real USDC from visitors in Nigeria (src/geo.ts). Ahead of every route, so a mainnet payment or a
+  // new top-up from there never reaches a facilitator or Aurora; devnet is untouched, and so is the status
+  // of a top-up already under way. A 402 sent there offers devnet only, so an x402 client never signs a
+  // mainnet payment that would be refused.
+  if (mainnet) {
+    app.use("*", async (c, next) => {
+      if (!mainnetClosed(c)) return next();
+      const paid = c.req.header("PAYMENT-SIGNATURE") ?? c.req.header("X-PAYMENT");
+      if (paid && paidNetwork(paid) === MAINNET) return c.json({ error: MAINNET_CLOSED }, 451);
+      if (c.req.path === "/v1/topup" || c.req.path === "/v1/topup/quote") return c.json({ error: MAINNET_CLOSED }, 451);
+      await next();
+      const raw = c.res.status === 402 ? c.res.headers.get("PAYMENT-REQUIRED") : null;
+      if (!raw) return;
+      try {
+        const required = decodePaymentRequiredHeader(raw);
+        required.accepts = required.accepts.filter((a) => a.network !== MAINNET);
+        c.res.headers.set("PAYMENT-REQUIRED", encodePaymentRequiredHeader(required));
+      } catch {
+        // An unreadable 402 goes out as it was: a mainnet payment made from it is still refused above.
+      }
+    });
+  }
+
   // ---------- free ----------
   app.get("/health", (c) => c.json({ ok: true }));
   app.get("/v1", async (c) => {
     const week = await q.latestWeek(db);
-    const fees = mainnet ? { exact: await feeOn(MAINNET, "exact"), upto: await feeOn(MAINNET, "upto") } : null;
+    const closed = !!mainnet && mainnetClosed(c);
+    const shown = closed ? chains.filter((ch) => ch.network !== MAINNET) : chains;
+    const fees = mainnet && !closed ? { exact: await feeOn(MAINNET, "exact"), upto: await feeOn(MAINNET, "upto") } : null;
     return c.json({
       name: "AfriRadar Data API",
       about: "African fund data from the regulators, sold per request over x402 on Solana: SEC Nigeria's weekly NAV report for every collective investment scheme, and CMA Kenya's quarterly assets for every unit trust scheme.",
       network: NETWORK,
       asset: { symbol: "USDC", mint: USDC_DEVNET, decimals: 6 },
       payTo: deps.treasury,
-      networks: chains.map((ch) => ({ id: ch.id, network: ch.network, label: ch.label, money: ch.money, asset: { symbol: "USDC", mint: ch.usdc, decimals: 6 }, rpcRelay: ch.id === "devnet" ? "/rpc" : `/rpc/${ch.id}` })),
+      networks: shown.map((ch) => ({ id: ch.id, network: ch.network, label: ch.label, money: ch.money, asset: { symbol: "USDC", mint: ch.usdc, decimals: 6 }, rpcRelay: ch.id === "devnet" ? "/rpc" : `/rpc/${ch.id}` })),
+      ...(closed ? { mainnetClosed: MAINNET_CLOSED } : {}),
       dataWeek: week,
       markets: [
         { id: "nigeria", source: "SEC Nigeria weekly valuation report", frequency: "weekly", latest: week },
         { id: "kenya", source: "CMA Kenya quarterly statistical bulletin", frequency: "quarterly", latest: await kenya.latestQuarter(db) },
       ],
       categories: Object.entries(CATEGORIES).map(([id, m]) => ({ id, name: m.name })),
-      free: ["GET /v1", "GET /v1/overview", "GET /v1/search?q=", "GET /v1/payments", "GET /v1/status", ...(agents ? ["GET /v1/agents/:wallet"] : []), "GET /v1/proof/cap", "GET /v1/redeem/:tx", "GET /discovery/resources", "POST /mcp", ...(topup ? TOPUP_ROUTES : [])],
+      free: ["GET /v1", "GET /v1/overview", "GET /v1/search?q=", "GET /v1/payments", "GET /v1/status", ...(agents ? ["GET /v1/agents/:wallet"] : []), "GET /v1/proof/cap", "GET /v1/redeem/:tx", "GET /discovery/resources", "POST /mcp", ...(topup && !closed ? TOPUP_ROUTES : [])],
       mcp: "https://api.afriradar.com/mcp: the same data as MCP tools, paid tools charged over x402 inside MCP.",
-      ...(topup ? { topup: "No USDC on Solana? GET /v1/topup: send USDT or USDC from BNB Chain, Tron, Base, Arbitrum or Polygon, and Aurora Intents delivers USDC to your Solana wallet." } : {}),
+      ...(topup && !closed ? { topup: "No USDC on Solana? GET /v1/topup: send USDT or USDC from BNB Chain, Tron, Base, Arbitrum or Polygon, and Aurora Intents delivers USDC to your Solana wallet." } : {}),
       products: Object.entries(PRODUCTS).map(([id, p]) => ({
         id, method: p.method, path: p.path, scheme: p.scheme, price: usd(p.price), priceMicroUsdc: p.price,
         ...(fees ? { mainnet: { price: usd(p.price + fees[p.scheme]), priceMicroUsdc: p.price + fees[p.scheme], networkFee: usd(fees[p.scheme]) } } : {}),
@@ -603,7 +631,7 @@ export async function createApp(deps: Deps) {
   // clients that do not know it ignore it, and the server never checks an extension it did not advertise.
   async function withAgentAllowance(c: Context) {
     const raw = c.res.headers.get("PAYMENT-REQUIRED");
-    if (!raw || !checkAgent || !mainnet) return;
+    if (!raw || !checkAgent || !mainnet || mainnetClosed(c)) return; // no mainnet asks from there (src/geo.ts)
     try {
       c.res.headers.set("PAYMENT-REQUIRED", encodePaymentRequiredHeader(await addAllowance(c, decodePaymentRequiredHeader(raw), checkAgent)));
     } catch {
@@ -672,8 +700,8 @@ export async function createApp(deps: Deps) {
   if (deps.demoSigner && deps.feePayer) mountFaucet(app, { db, source: deps.demoSigner, feePayer: deps.feePayer, rpcUrl: deps.rpcUrl, explorer, now });
   if (topup) mountTopup(app, { service: topup });
   const networks = chains.map((ch) => ch.network as Network);
-  mountMcp(app, { db, resourceServer, treasury: deps.treasury, networks, status, topup, priceOn });
-  mountDiscovery(app, { resourceServer, treasury: deps.treasury, networks, tools: mcpTools(db, { status, networks, topup }), now, priceOn });
+  mountMcp(app, { db, resourceServer, treasury: deps.treasury, networks, status, topup, priceOn, closedHere: (c) => !!mainnet && mainnetClosed(c) });
+  mountDiscovery(app, { resourceServer, treasury: deps.treasury, networks, tools: mcpTools(db, { status, networks, topup }), now, priceOn, closedHere: (c) => !!mainnet && mainnetClosed(c) });
 
   // ---------- paid ----------
   app.use(paymentMiddleware(routes, resourceServer));

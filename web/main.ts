@@ -23,7 +23,7 @@ const NETS = {
 type Net = keyof typeof NETS;
 const explorer = (tx: string, n: Net) => `https://explorer.solana.com/tx/${tx}${n === "mainnet" ? "" : "?cluster=devnet"}`;
 
-type Catalog = { dataWeek: string; payTo: string; networks?: { id: string }[]; categories: { id: string; name: string }[]; products: { id: string; method: string; path: string; scheme: string; price: string; mainnet?: { price: string; networkFee: string }; summary: string; example: string }[] };
+type Catalog = { dataWeek: string; payTo: string; networks?: { id: string }[]; mainnetClosed?: string; categories: { id: string; name: string }[]; products: { id: string; method: string; path: string; scheme: string; price: string; mainnet?: { price: string; networkFee: string }; summary: string; example: string }[] };
 type LedgerRow = { tx: string | null; chain: Net; route: string; scheme: string; amount: string; usdc: number; payer: string | null; status: string; created_at: string; demo: boolean; monitor: boolean; explorer: string | null; agent?: { verified: boolean; badge: string; check: string } | null };
 type Totals = { payments: number; usdc: number };
 
@@ -66,6 +66,12 @@ async function loadCatalog() {
     $("net-field").hidden = false;
     $("recount-net-field").hidden = false;
     $("net-tag").textContent = "Solana mainnet + devnet";
+  } else if (c.mainnetClosed) {
+    // Real USDC is off for visitors in Nigeria: say so, rather than a mainnet option that would be refused.
+    $("net-tag").textContent = "Solana devnet";
+    $("recount-net-field").hidden = false; // recounting mainnet payments is a free read, still open
+    $("net-closed").textContent = c.mainnetClosed;
+    $("net-closed").hidden = false;
   }
   $("price-grid").innerHTML = c.products
     .map((p) => `<div><span class="tag ${p.scheme === "upto" ? "tag--devnet" : "tag--live"}">${esc(p.scheme === "upto" ? "metered, capped" : "fixed price")}</span><span class="price">${esc(p.price)}${p.scheme === "upto" ? " max" : ""}</span>${p.mainnet ? `<p class="route">Mainnet ${esc(p.mainnet.price)}${p.scheme === "upto" ? " max" : ""}, including your ${esc(p.mainnet.networkFee)} network fee</p>` : ""}<p class="route">${esc(p.method)} ${esc(p.path)}</p><p>${esc(p.summary)}</p></div>`)

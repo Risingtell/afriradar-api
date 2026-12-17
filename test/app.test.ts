@@ -17,6 +17,7 @@ import { AFRIRADAR_AGENTS, sha256Hex } from "../src/concordium/agents.js";
 import { AGENT_ROLES } from "../src/concordium/page.js";
 import { MAINNET, NETWORK, PRODUCTS, USDC_DEVNET, USDC_MAINNET } from "../src/catalog.js";
 import { hourOf } from "../src/limits.js";
+import { MAINNET_CLOSED } from "../src/geo.js";
 import type { Db } from "../src/db.js";
 import { kindsAt, MONITOR, monitorStatus } from "../src/monitor.js";
 import { RECORDED_ATTACK } from "../src/proof.js";
@@ -541,3 +542,109 @@ describe("Concordium agent checks cannot be used to spend the database", () => {
   });
 });
 
+
+describe("no real USDC from Nigeria", () => {
+  let main: Awaited<ReturnType<typeof createApp>>;
+  const get = async (path: string, country: string | null, init: RequestInit = {}) => {
+    const headers = new Headers(init.headers);
+    if (country) headers.set("cf-ipcountry", country);
+    const res = await main.fetch(new Request(`https://api.afriradar.com${path}`, { ...init, headers }));
+    return { status: res.status, body: (await res.json().catch(() => null)) as Record<string, any>, res };
+  };
+  const required = (res: Response) => JSON.parse(Buffer.from(res.headers.get("PAYMENT-REQUIRED") as string, "base64").toString("utf8"));
+  const header = (network: string) => Buffer.from(JSON.stringify({ x402Version: 2, accepted: { network } })).toString("base64");
+  const call = (country: string | null, name: string, network?: string) =>
+    get("/mcp", country, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { id: "money-market/x" }, ...(network ? { _meta: { "x402/payment": { x402Version: 2, accepted: { network } } } } : {}) } }),
+    });
+
+  // Aurora on, so the top-up routes and MCP tools exist; nothing here reaches it.
+  const aurora = { appKey: "test", fetch: (async () => { throw new Error("no network in these tests"); }) as typeof fetch };
+
+  beforeAll(async () => {
+    main = await build(true, true, undefined, { aurora });
+  });
+
+  it("lists devnet only for a visitor in Nigeria, with the reason, and no mainnet prices or top-up", async () => {
+    const ng = (await get("/v1", "NG")).body;
+    expect(ng.networks.map((n: { id: string }) => n.id)).toEqual(["devnet"]);
+    expect(ng.mainnetClosed).toBe(MAINNET_CLOSED);
+    expect(ng.products.some((p: { mainnet?: unknown }) => p.mainnet)).toBe(false);
+    expect(ng.free.some((r: string) => r.includes("topup"))).toBe(false);
+    for (const country of ["GB", null]) {
+      const other = (await get("/v1", country)).body;
+      expect(other.networks.map((n: { id: string }) => n.id)).toEqual(["devnet", "mainnet"]);
+      expect(other.mainnetClosed).toBeUndefined();
+      expect(other.free.some((r: string) => r.includes("topup"))).toBe(true);
+    }
+  });
+
+  it("offers devnet only in a 402 sent to Nigeria, without the mainnet ask allowance, and both networks elsewhere", async () => {
+    const ask = (country: string | null) => get(PRODUCTS.ask.path, country, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question: "What is the best fund?" }) });
+    for (const r of [await get(PRODUCTS.fund.example, "NG"), await ask("NG")]) {
+      expect(r.status).toBe(402);
+      expect(required(r.res).accepts.map((a: { network: string }) => a.network)).toEqual([NETWORK]);
+      expect(required(r.res).extensions?.["concordium-agent"]).toBeUndefined();
+    }
+    for (const r of [await get(PRODUCTS.fund.example, "KE"), await ask("KE")]) {
+      expect(required(r.res).accepts.map((a: { network: string }) => a.network)).toEqual([NETWORK, MAINNET]);
+    }
+  });
+
+  it("refuses a mainnet payment from Nigeria before any check, and lets a devnet one through", async () => {
+    const calls: string[] = [];
+    const tracked = await build(true, true, undefined, { aurora }, calls);
+    const send = (path: string, country: string, init: RequestInit): Promise<{ status: number; body: Record<string, any> }> => {
+      const headers = new Headers(init.headers);
+      headers.set("cf-ipcountry", country);
+      return Promise.resolve(tracked.fetch(new Request(`https://api.afriradar.com${path}`, { ...init, headers }))).then(async (res) => ({ status: res.status, body: (await res.json().catch(() => null)) as Record<string, any> }));
+    };
+    for (const country of ["NG", "ng"]) {
+      const data = await send(PRODUCTS.fund.example, country, { headers: { "PAYMENT-SIGNATURE": header(MAINNET) } });
+      expect(data.status).toBe(451);
+      expect(data.body.error).toBe(MAINNET_CLOSED);
+      const ask = await send(PRODUCTS.ask.path, country, { method: "POST", headers: { "content-type": "application/json", "X-PAYMENT": header(MAINNET) }, body: JSON.stringify({ question: "What is the best fund?" }) });
+      expect(ask.status).toBe(451);
+    }
+    expect(calls).toEqual([]);
+    // A devnet payment from Nigeria, and a mainnet one from elsewhere, go on to the usual checks.
+    expect((await send(PRODUCTS.fund.example, "NG", { headers: { "PAYMENT-SIGNATURE": header(NETWORK) } })).status).not.toBe(451);
+    expect((await send(PRODUCTS.fund.example, "GH", { headers: { "PAYMENT-SIGNATURE": header(MAINNET) } })).status).not.toBe(451);
+  });
+
+  it("refuses new top-ups from Nigeria, but still shows the status of one under way", async () => {
+    expect((await get("/v1/topup", "NG")).status).toBe(451);
+    expect((await get("/v1/topup", "GB")).status).toBe(200);
+    expect((await get("/v1/topup/quote", "NG", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(451);
+    expect((await get("/v1/topup/status/abc", "NG")).status).not.toBe(451);
+  });
+
+  it("refuses a paid MCP call made on mainnet from Nigeria, and MCP top-ups, but not devnet or elsewhere", async () => {
+    const ng = await call("NG", "afriradar_fund", MAINNET);
+    expect(ng.body.result).toMatchObject({ isError: true, content: [{ text: MAINNET_CLOSED }] });
+    expect((await call("NG", "afriradar_topup_sources")).body.result.content[0].text).toBe(MAINNET_CLOSED);
+    expect((await call("NG", "afriradar_fund", NETWORK)).body.result?.content?.[0]?.text).not.toBe(MAINNET_CLOSED);
+    expect((await call("GB", "afriradar_fund", MAINNET)).body.result?.content?.[0]?.text).not.toBe(MAINNET_CLOSED);
+    expect((await call("NG", "afriradar_search")).body.result?.content?.[0]?.text).not.toBe(MAINNET_CLOSED);
+  });
+
+  it("prices MCP tools on devnet only for Nigeria, and lists no top-up tools there", async () => {
+    const offered = async (country: string) => JSON.stringify((await call(country, "afriradar_fund")).body.result);
+    expect(await offered("NG")).toContain(NETWORK);
+    expect(await offered("NG")).not.toContain(MAINNET);
+    expect(await offered("GB")).toContain(MAINNET);
+    const list = async (country: string) =>
+      ((await get("/mcp", country, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) })).body.result.tools as { name: string }[]).map((t) => t.name);
+    expect((await list("NG")).some((n) => n.startsWith("afriradar_topup_"))).toBe(false);
+    expect((await list("GB")).some((n) => n.startsWith("afriradar_topup_"))).toBe(true);
+  });
+
+  it("lists devnet payment options only in the discovery catalog sent to Nigeria", async () => {
+    const networks = async (country: string) => new Set(((await get("/discovery/resources", country)).body.items as { accepts: { network: string }[] }[]).flatMap((i) => i.accepts.map((a) => a.network)));
+    expect([...(await networks("GB"))].sort()).toEqual([MAINNET, NETWORK].sort());
+    expect([...(await networks("NG"))]).toEqual([NETWORK]);
+    expect([...(await networks("GB"))].sort()).toEqual([MAINNET, NETWORK].sort()); // the shared cache is not filtered
+  });
+});
