@@ -15,7 +15,7 @@ import { CATEGORIES, isCategory } from "./data/model.js";
 import * as kenya from "./data/kenya.js";
 import * as q from "./data/queries.js";
 import { TOPUP_SOURCES, TopupError, visitorOf, type TopupService } from "./topup.js";
-import { MAINNET_CLOSED, isMainnet, metaNetwork, NEW_TOPUP_TOOLS } from "./geo.js";
+import { MAINNET_CLOSED, MAINNET_CLOSED_NOTE, isMainnet, metaNetwork, NEW_TOPUP_TOOLS } from "./geo.js";
 
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 export const MCP_SERVER = { name: "afriradar", version: "1.0.0" };
@@ -257,7 +257,7 @@ export function mountMcp(app: Hono, opts: { db: Db; resourceServer: x402Resource
           capabilities: { tools: { listChanged: false } },
           serverInfo: MCP_SERVER,
           instructions: closed
-            ? `African fund data from the regulators (SEC Nigeria weekly, CMA Kenya quarterly). Tools marked Free answer directly; priced tools are paid per call in devnet test USDC on Solana over x402, using an x402 MCP client. ${MAINNET_CLOSED} Start with afriradar_search to find ids.`
+            ? `African fund data from the regulators (SEC Nigeria weekly, CMA Kenya quarterly). Tools marked Free answer directly; priced tools are paid per call in devnet test USDC on Solana over x402, using an x402 MCP client. ${MAINNET_CLOSED_NOTE} Start with afriradar_search to find ids.`
             : "African fund data from the regulators (SEC Nigeria weekly, CMA Kenya quarterly). Tools marked Free answer directly; priced tools are paid per call in USDC on Solana over x402 (devnet test USDC, or real USDC on mainnet), using an x402 MCP client. Start with afriradar_search to find ids.",
         });
       }

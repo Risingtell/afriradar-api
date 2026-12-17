@@ -22,7 +22,7 @@ import { mountDemo } from "./demo.js";
 import { discoveryExtension, mountDiscovery } from "./discovery.js";
 import { mountFaucet } from "./faucet.js";
 import { TOPUP_ROUTES, topupService, mountTopup } from "./topup.js";
-import { MAINNET_CLOSED, mainnetClosed, NEW_TOPUP_ROUTES, rememberCountry } from "./geo.js";
+import { MAINNET_CLOSED, MAINNET_CLOSED_NOTE, mainnetClosed, NEW_TOPUP_ROUTES, rememberCountry } from "./geo.js";
 import { bump, hourOf } from "./limits.js";
 import { mcpTools, mountMcp } from "./mcp.js";
 import { monitorStatus } from "./monitor.js";
@@ -425,7 +425,7 @@ export async function createApp(deps: Deps) {
       // network, either payment header) is refused here, so it can never settle against the mainnet offer.
       const payments = [c.req.header("PAYMENT-SIGNATURE"), c.req.header("X-PAYMENT")].filter((h): h is string => !!h);
       if (payments.some((h) => paidNetwork(h) !== NETWORK)) return c.json({ error: MAINNET_CLOSED }, 451);
-      if (NEW_TOPUP_ROUTES.includes(`${c.req.method} ${c.req.path}`)) return c.json({ error: MAINNET_CLOSED }, 451);
+      if (NEW_TOPUP_ROUTES.includes(`${c.req.method === "HEAD" ? "GET" : c.req.method} ${c.req.path}`)) return c.json({ error: MAINNET_CLOSED }, 451);
       await next();
       const raw = c.res.status === 402 ? c.res.headers.get("PAYMENT-REQUIRED") : null;
       if (!raw) return;
@@ -453,7 +453,7 @@ export async function createApp(deps: Deps) {
       asset: { symbol: "USDC", mint: USDC_DEVNET, decimals: 6 },
       payTo: deps.treasury,
       networks: shown.map((ch) => ({ id: ch.id, network: ch.network, label: ch.label, money: ch.money, asset: { symbol: "USDC", mint: ch.usdc, decimals: 6 }, rpcRelay: ch.id === "devnet" ? "/rpc" : `/rpc/${ch.id}` })),
-      ...(closed ? { mainnetClosed: MAINNET_CLOSED } : {}),
+      ...(closed ? { mainnetClosed: MAINNET_CLOSED_NOTE } : {}),
       dataWeek: week,
       markets: [
         { id: "nigeria", source: "SEC Nigeria weekly valuation report", frequency: "weekly", latest: week },

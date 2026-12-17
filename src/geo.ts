@@ -5,11 +5,15 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { MAINNET } from "./catalog.js";
 
-/** Countries where this API takes no real USDC. */
+/** Nigeria only: the messages below name it. */
 export const MAINNET_CLOSED_COUNTRIES: ReadonlySet<string> = new Set(["NG"]);
 
-export const MAINNET_CLOSED =
-  "Payments in real USDC on Solana mainnet are switched off for visitors in Nigeria for now. You were not charged. Devnet, with free test USDC, still works, and companies in Nigeria can pay by naira invoice: write to hello@afriradar.com.";
+/** What a visitor in Nigeria is told up front (/v1, MCP initialize). */
+export const MAINNET_CLOSED_NOTE =
+  "Payments in real USDC on Solana mainnet are switched off for visitors in Nigeria for now. Devnet, with free test USDC, still works, and companies in Nigeria can pay by naira invoice: write to hello@afriradar.com.";
+
+/** The refusal of a payment or a new top-up from Nigeria. */
+export const MAINNET_CLOSED = MAINNET_CLOSED_NOTE.replace(" for now. ", " for now. You were not charged. ");
 
 declare module "hono" {
   interface ContextVariableMap {

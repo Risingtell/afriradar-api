@@ -60,6 +60,8 @@ function renderAnswer(md: string): string {
 }
 
 // ---------- catalog, prices, categories ----------
+/** Real USDC is off for this visitor (the API says so in /v1 for visitors in Nigeria). */
+let mainnetClosed = false;
 async function loadCatalog() {
   const c = (await (await fetch("/v1")).json()) as Catalog;
   if (c.networks?.some((n) => n.id === "mainnet")) {
@@ -67,6 +69,7 @@ async function loadCatalog() {
     $("recount-net-field").hidden = false;
     $("net-tag").textContent = "Solana mainnet + devnet";
   } else if (c.mainnetClosed) {
+    mainnetClosed = true;
     // Real USDC is off for visitors in Nigeria: say so, rather than a mainnet option that would be refused.
     $("net-tag").textContent = "Solana devnet";
     $("recount-net-field").hidden = false; // recounting mainnet payments is a free read, still open
@@ -362,7 +365,7 @@ function renderWallets() {
     : net === "devnet"
       ? `<p class="wallet-line">No Solana wallet that can pay on devnet is turned on in this browser. Install or turn on Phantom, Solflare or Backpack, or use the demo wallet.</p>`
       : `<p class="wallet-line">No Solana wallet is turned on in this browser. Install or turn on Phantom, Solflare, Backpack or MetaMask.</p>`)
-    + (mainnetOnly ? `<p class="wallet-line">${mainnetOnly} is not listed: it signs Solana payments on mainnet only, so it cannot pay here on devnet. Switch the network to mainnet to use it.</p>` : "");
+    + (mainnetOnly ? `<p class="wallet-line">${mainnetOnly} is not listed: it signs Solana payments on mainnet only, so it cannot pay here on devnet. ${mainnetClosed ? "Mainnet is not offered in Nigeria for now." : "Switch the network to mainnet to use it."}</p>` : "");
   box.querySelectorAll<HTMLButtonElement>("button[data-w]").forEach((b) =>
     b.addEventListener("click", async () => {
       const w = ws[Number(b.dataset.w)];

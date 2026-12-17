@@ -17,7 +17,7 @@ import { AFRIRADAR_AGENTS, sha256Hex } from "../src/concordium/agents.js";
 import { AGENT_ROLES } from "../src/concordium/page.js";
 import { MAINNET, NETWORK, PRODUCTS, USDC_DEVNET, USDC_MAINNET } from "../src/catalog.js";
 import { hourOf } from "../src/limits.js";
-import { MAINNET_CLOSED } from "../src/geo.js";
+import { MAINNET_CLOSED, MAINNET_CLOSED_NOTE } from "../src/geo.js";
 import type { Db } from "../src/db.js";
 import { kindsAt, MONITOR, monitorStatus } from "../src/monitor.js";
 import { RECORDED_ATTACK } from "../src/proof.js";
@@ -570,7 +570,7 @@ describe("no real USDC from Nigeria", () => {
   it("lists devnet only for a visitor in Nigeria, with the reason, and no mainnet prices or top-up", async () => {
     const ng = (await get("/v1", "NG")).body;
     expect(ng.networks.map((n: { id: string }) => n.id)).toEqual(["devnet"]);
-    expect(ng.mainnetClosed).toBe(MAINNET_CLOSED);
+    expect(ng.mainnetClosed).toBe(MAINNET_CLOSED_NOTE);
     expect(ng.products.some((p: { mainnet?: unknown }) => p.mainnet)).toBe(false);
     expect(ng.free.filter((r: string) => r.includes("topup"))).toEqual(["GET /v1/topup/status/:address"]);
     for (const country of ["GB", null]) {
@@ -622,6 +622,7 @@ describe("no real USDC from Nigeria", () => {
   it("refuses new top-ups from Nigeria, but still shows the status of one under way", async () => {
     expect((await get("/v1/topup", "NG")).status).toBe(451);
     expect((await get("/v1/topup", "GB")).status).toBe(200);
+    expect((await get("/v1/topup", "NG", { method: "HEAD" })).status).toBe(451);
     expect((await get("/v1/topup/quote", "NG", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(451);
     expect((await get("/v1/topup/status/abc", "NG")).status).not.toBe(451);
   });
@@ -648,7 +649,7 @@ describe("no real USDC from Nigeria", () => {
     expect((await list("GB")).some((n) => n.startsWith("afriradar_topup_"))).toBe(true);
     const init = async (country: string) =>
       (await get("/mcp", country, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) })).body.result.instructions as string;
-    expect(await init("NG")).toContain(MAINNET_CLOSED);
+    expect(await init("NG")).toContain(MAINNET_CLOSED_NOTE);
     expect(await init("GB")).toContain("real USDC on mainnet");
   });
 
