@@ -22,7 +22,7 @@ import { mountDemo } from "./demo.js";
 import { discoveryExtension, mountDiscovery } from "./discovery.js";
 import { mountFaucet } from "./faucet.js";
 import { TOPUP_ROUTES, topupService, mountTopup } from "./topup.js";
-import { MAINNET_CLOSED, mainnetClosed, rememberCountry } from "./geo.js";
+import { MAINNET_CLOSED, mainnetClosed, NEW_TOPUP_ROUTES, rememberCountry } from "./geo.js";
 import { bump, hourOf } from "./limits.js";
 import { mcpTools, mountMcp } from "./mcp.js";
 import { monitorStatus } from "./monitor.js";
@@ -421,9 +421,11 @@ export async function createApp(deps: Deps) {
   if (mainnet) {
     app.use("*", async (c, next) => {
       if (!mainnetClosed(c)) return next();
-      const paid = c.req.header("PAYMENT-SIGNATURE") ?? c.req.header("X-PAYMENT");
-      if (paid && paidNetwork(paid) === MAINNET) return c.json({ error: MAINNET_CLOSED }, 451);
-      if (c.req.path === "/v1/topup" || c.req.path === "/v1/topup/quote") return c.json({ error: MAINNET_CLOSED }, 451);
+      // Only a payment that plainly names devnet goes on: anything else (mainnet, an unreadable or v1-style
+      // network, either payment header) is refused here, so it can never settle against the mainnet offer.
+      const payments = [c.req.header("PAYMENT-SIGNATURE"), c.req.header("X-PAYMENT")].filter((h): h is string => !!h);
+      if (payments.some((h) => paidNetwork(h) !== NETWORK)) return c.json({ error: MAINNET_CLOSED }, 451);
+      if (NEW_TOPUP_ROUTES.includes(`${c.req.method} ${c.req.path}`)) return c.json({ error: MAINNET_CLOSED }, 451);
       await next();
       const raw = c.res.status === 402 ? c.res.headers.get("PAYMENT-REQUIRED") : null;
       if (!raw) return;
@@ -458,7 +460,7 @@ export async function createApp(deps: Deps) {
         { id: "kenya", source: "CMA Kenya quarterly statistical bulletin", frequency: "quarterly", latest: await kenya.latestQuarter(db) },
       ],
       categories: Object.entries(CATEGORIES).map(([id, m]) => ({ id, name: m.name })),
-      free: ["GET /v1", "GET /v1/overview", "GET /v1/search?q=", "GET /v1/payments", "GET /v1/status", ...(agents ? ["GET /v1/agents/:wallet"] : []), "GET /v1/proof/cap", "GET /v1/redeem/:tx", "GET /discovery/resources", "POST /mcp", ...(topup && !closed ? TOPUP_ROUTES : [])],
+      free: ["GET /v1", "GET /v1/overview", "GET /v1/search?q=", "GET /v1/payments", "GET /v1/status", ...(agents ? ["GET /v1/agents/:wallet"] : []), "GET /v1/proof/cap", "GET /v1/redeem/:tx", "GET /discovery/resources", "POST /mcp", ...(topup ? TOPUP_ROUTES.filter((r) => !closed || !NEW_TOPUP_ROUTES.includes(r)) : [])],
       mcp: "https://api.afriradar.com/mcp: the same data as MCP tools, paid tools charged over x402 inside MCP.",
       ...(topup && !closed ? { topup: "No USDC on Solana? GET /v1/topup: send USDT or USDC from BNB Chain, Tron, Base, Arbitrum or Polygon, and Aurora Intents delivers USDC to your Solana wallet." } : {}),
       products: Object.entries(PRODUCTS).map(([id, p]) => ({
@@ -671,7 +673,8 @@ export async function createApp(deps: Deps) {
   }
 
   app.post(PRODUCTS.ask.path, async (c, next) => {
-    const paid = c.req.header("PAYMENT-SIGNATURE") ?? c.req.header("X-PAYMENT");
+    // `||` as the x402 middleware reads it: an empty PAYMENT-SIGNATURE must not hide a real X-PAYMENT.
+    const paid = c.req.header("PAYMENT-SIGNATURE") || c.req.header("X-PAYMENT");
     if (!paid) {
       await next();
       if (c.res.status === 402) await withAgentAllowance(c);

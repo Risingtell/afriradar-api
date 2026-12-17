@@ -15,7 +15,7 @@ import { CATEGORIES, isCategory } from "./data/model.js";
 import * as kenya from "./data/kenya.js";
 import * as q from "./data/queries.js";
 import { TOPUP_SOURCES, TopupError, visitorOf, type TopupService } from "./topup.js";
-import { MAINNET_CLOSED, isMainnet, metaNetwork } from "./geo.js";
+import { MAINNET_CLOSED, isMainnet, metaNetwork, NEW_TOPUP_TOOLS } from "./geo.js";
 
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 export const MCP_SERVER = { name: "afriradar", version: "1.0.0" };
@@ -90,7 +90,7 @@ export function mcpTools(db: Db, extra: { status: () => Promise<unknown>; networ
   return [
     {
       name: "afriradar_catalog",
-      description: "Free. What AfriRadar sells, the price of each product in USDC, and how to pay (x402 on Solana: devnet test USDC, or real USDC on mainnet).",
+      description: `Free. What AfriRadar sells, the price of each product in USDC, and how to pay (x402 on Solana: devnet test USDC${extra.networks?.some(isMainnet) ? ", or real USDC on mainnet" : ""}).`,
       inputSchema: schema(),
       run: async () => ({
         networks: extra.networks ?? [NETWORK],
@@ -206,8 +206,8 @@ export function mountMcp(app: Hono, opts: { db: Db; resourceServer: x402Resource
   type Paid = (args: Args, extra: { _meta?: Record<string, unknown> }) => Promise<ToolResult>;
   // One set of tools per list of networks: every network, and, for visitors where real USDC is off
   // (src/geo.ts), devnet only and no top-ups, so the catalog, the tool list and each price agree.
-  const surface = (networks: Network[], topup?: TopupService) => {
-    const tools = mcpTools(opts.db, { status: opts.status, networks, topup });
+  const surface = (networks: Network[], hidden: string[] = []) => {
+    const tools = mcpTools(opts.db, { status: opts.status, networks, topup: opts.topup }).filter((t) => !hidden.includes(t.name));
     const byName = new Map(tools.map((t) => [t.name, t]));
     // Paid handlers are built on first use, after the resource server has its facilitator's kinds, and
     // rebuilt when the mainnet network fee moves (it follows the SOL price in steps).
@@ -240,8 +240,8 @@ export function mountMcp(app: Hono, opts: { db: Db; resourceServer: x402Resource
     };
     return { tools, byName, paid };
   };
-  const open = surface(opts.networks, opts.topup);
-  const devnetOnly = opts.closedHere ? surface(opts.networks.filter((n) => !isMainnet(n)), undefined) : open;
+  const open = surface(opts.networks);
+  const devnetOnly = opts.closedHere ? surface(opts.networks.filter((n) => !isMainnet(n)), NEW_TOPUP_TOOLS) : open;
 
   type Rpc = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
   const reply = (id: Rpc["id"], result: unknown) => ({ jsonrpc: "2.0", id: id ?? null, result });
@@ -256,7 +256,9 @@ export function mountMcp(app: Hono, opts: { db: Db; resourceServer: x402Resource
           protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
           capabilities: { tools: { listChanged: false } },
           serverInfo: MCP_SERVER,
-          instructions: "African fund data from the regulators (SEC Nigeria weekly, CMA Kenya quarterly). Tools marked Free answer directly; priced tools are paid per call in USDC on Solana over x402 (devnet test USDC, or real USDC on mainnet), using an x402 MCP client. Start with afriradar_search to find ids.",
+          instructions: closed
+            ? `African fund data from the regulators (SEC Nigeria weekly, CMA Kenya quarterly). Tools marked Free answer directly; priced tools are paid per call in devnet test USDC on Solana over x402, using an x402 MCP client. ${MAINNET_CLOSED} Start with afriradar_search to find ids.`
+            : "African fund data from the regulators (SEC Nigeria weekly, CMA Kenya quarterly). Tools marked Free answer directly; priced tools are paid per call in USDC on Solana over x402 (devnet test USDC, or real USDC on mainnet), using an x402 MCP client. Start with afriradar_search to find ids.",
         });
       }
       case "ping":
@@ -267,11 +269,13 @@ export function mountMcp(app: Hono, opts: { db: Db; resourceServer: x402Resource
         const name = String(params.name ?? "");
         const { byName, paid } = closed ? devnetOnly : open;
         const tool = byName.get(name);
-        if (!tool && closed && open.byName.has(name)) return reply(m.id, errorResult(MAINNET_CLOSED)); // a top-up tool
+        if (!tool && closed && open.byName.has(name)) return reply(m.id, errorResult(MAINNET_CLOSED)); // a new top-up
         if (!tool) return fail(m.id, -32602, `unknown tool ${name}`);
         const args = (params.arguments ?? {}) as Args;
-        // No real USDC from Nigeria (src/geo.ts): a mainnet payment is refused before it is checked.
-        if (closed && tool.price && isMainnet(metaNetwork(params._meta as Record<string, unknown> | undefined))) return reply(m.id, errorResult(MAINNET_CLOSED));
+        // No real USDC from Nigeria (src/geo.ts): any payment that does not plainly name devnet is refused
+        // before it is checked.
+        const meta = params._meta as Record<string, unknown> | undefined;
+        if (closed && tool.price && meta?.["x402/payment"] !== undefined && metaNetwork(meta) !== NETWORK) return reply(m.id, errorResult(MAINNET_CLOSED));
         const result = tool.price ? await (await paid()).get(name)!(args, { _meta: params._meta as Record<string, unknown> | undefined }) : await plain(tool, visitor)(args);
         return reply(m.id, result);
       }

@@ -49,6 +49,10 @@ export const metaNetwork = (meta: Record<string, unknown> | undefined): string |
 
 export const isMainnet = (network: string | null | undefined) => network === MAINNET;
 
+/** Top-up routes and tools that start a new top-up; checking one under way stays open everywhere. */
+export const NEW_TOPUP_ROUTES = ["GET /v1/topup", "POST /v1/topup/quote"];
+export const NEW_TOPUP_TOOLS = ["afriradar_topup_sources", "afriradar_topup_quote"];
+
 /** A discovery listing with only the payment options open to a visitor where real USDC is off. */
 export const withoutMainnet = <T extends { items: { accepts: { network: string }[] }[] }>(body: T): T => ({
   ...body,

@@ -572,7 +572,7 @@ describe("no real USDC from Nigeria", () => {
     expect(ng.networks.map((n: { id: string }) => n.id)).toEqual(["devnet"]);
     expect(ng.mainnetClosed).toBe(MAINNET_CLOSED);
     expect(ng.products.some((p: { mainnet?: unknown }) => p.mainnet)).toBe(false);
-    expect(ng.free.some((r: string) => r.includes("topup"))).toBe(false);
+    expect(ng.free.filter((r: string) => r.includes("topup"))).toEqual(["GET /v1/topup/status/:address"]);
     for (const country of ["GB", null]) {
       const other = (await get("/v1", country)).body;
       expect(other.networks.map((n: { id: string }) => n.id)).toEqual(["devnet", "mainnet"]);
@@ -608,6 +608,11 @@ describe("no real USDC from Nigeria", () => {
       const ask = await send(PRODUCTS.ask.path, country, { method: "POST", headers: { "content-type": "application/json", "X-PAYMENT": header(MAINNET) }, body: JSON.stringify({ question: "What is the best fund?" }) });
       expect(ask.status).toBe(451);
     }
+    // Either payment header, and any network that is not plainly devnet, is refused too.
+    const v1 = Buffer.from(JSON.stringify({ x402Version: 1, network: "solana" })).toString("base64");
+    for (const headers of <Record<string, string>[]>[{ "PAYMENT-SIGNATURE": "", "X-PAYMENT": header(MAINNET) }, { "PAYMENT-SIGNATURE": header(NETWORK), "X-PAYMENT": header(MAINNET) }, { "X-PAYMENT": v1 }, { "PAYMENT-SIGNATURE": "not base64 json" }]) {
+      expect((await send(PRODUCTS.fund.example, "NG", { headers })).status).toBe(451);
+    }
     expect(calls).toEqual([]);
     // A devnet payment from Nigeria, and a mainnet one from elsewhere, go on to the usual checks.
     expect((await send(PRODUCTS.fund.example, "NG", { headers: { "PAYMENT-SIGNATURE": header(NETWORK) } })).status).not.toBe(451);
@@ -628,6 +633,8 @@ describe("no real USDC from Nigeria", () => {
     expect((await call("NG", "afriradar_fund", NETWORK)).body.result?.content?.[0]?.text).not.toBe(MAINNET_CLOSED);
     expect((await call("GB", "afriradar_fund", MAINNET)).body.result?.content?.[0]?.text).not.toBe(MAINNET_CLOSED);
     expect((await call("NG", "afriradar_search")).body.result?.content?.[0]?.text).not.toBe(MAINNET_CLOSED);
+    const odd = await get("/mcp", "NG", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "afriradar_fund", arguments: {}, _meta: { "x402/payment": { x402Version: 1, network: "solana" } } } }) });
+    expect(odd.body.result.content[0].text).toBe(MAINNET_CLOSED);
   });
 
   it("prices MCP tools on devnet only for Nigeria, and lists no top-up tools there", async () => {
@@ -637,8 +644,12 @@ describe("no real USDC from Nigeria", () => {
     expect(await offered("GB")).toContain(MAINNET);
     const list = async (country: string) =>
       ((await get("/mcp", country, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) })).body.result.tools as { name: string }[]).map((t) => t.name);
-    expect((await list("NG")).some((n) => n.startsWith("afriradar_topup_"))).toBe(false);
+    expect((await list("NG")).filter((n) => n.startsWith("afriradar_topup_"))).toEqual(["afriradar_topup_status"]);
     expect((await list("GB")).some((n) => n.startsWith("afriradar_topup_"))).toBe(true);
+    const init = async (country: string) =>
+      (await get("/mcp", country, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) })).body.result.instructions as string;
+    expect(await init("NG")).toContain(MAINNET_CLOSED);
+    expect(await init("GB")).toContain("real USDC on mainnet");
   });
 
   it("lists devnet payment options only in the discovery catalog sent to Nigeria", async () => {
