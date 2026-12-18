@@ -24,6 +24,7 @@ import { mountFaucet } from "./faucet.js";
 import { TOPUP_ROUTES, topupService, mountTopup } from "./topup.js";
 import { MAINNET_CLOSED, MAINNET_CLOSED_NOTE, mainnetClosed, NEW_TOPUP_ROUTES, rememberCountry } from "./geo.js";
 import { bump, hourOf } from "./limits.js";
+import { RelayCaps, visitorOf, type Limiter, type RelayNet } from "./relaycap.js";
 import { mcpTools, mountMcp } from "./mcp.js";
 import { monitorStatus } from "./monitor.js";
 import { capProof } from "./proof.js";
@@ -78,6 +79,8 @@ export type Deps = {
   siteWeek?: () => Promise<string | null>;
   /** Concordium Agent Registry checks for paying wallets (src/concordium/). Without it they are off. */
   agents?: { rpc: ReturnType<typeof registryRpc>; concordium?: ConcordiumNet };
+  /** The RPC relay's per-address burst cap (src/relaycap.ts): Cloudflare's rate-limit binding. Without it only the daily caps apply. */
+  relayRequests?: Limiter;
 };
 
 export const MAINNET_ASKS_PER_HOUR = 30;
@@ -391,7 +394,7 @@ export async function createApp(deps: Deps) {
   );
 
   const app = new Hono();
-  app.use("*", cors({ origin: "*", exposeHeaders: ["PAYMENT-REQUIRED", "PAYMENT-RESPONSE"], allowHeaders: ["Content-Type", "PAYMENT-SIGNATURE", "X-PAYMENT", AGENT_WALLET_HEADER] }));
+  app.use("*", cors({ origin: "*", exposeHeaders: ["PAYMENT-REQUIRED", "PAYMENT-RESPONSE", "Retry-After"], allowHeaders: ["Content-Type", "PAYMENT-SIGNATURE", "X-PAYMENT", AGENT_WALLET_HEADER] }));
   app.use("*", rememberCountry); // before the body limiter, which may rebuild the request (src/geo.ts)
   // Every body this API takes is small JSON (a question, an MCP call, an address), and only POST routes
   // read one. Refusing anything larger, even sent without a length, keeps a huge body from reaching any
@@ -612,16 +615,21 @@ export async function createApp(deps: Deps) {
   // payment, and the public devnet RPC rate-limits browsers hard. Allow-listed reads only, so the
   // relay cannot send transactions or leak the keyed RPC URL.
   // getSignaturesForAddress and getTransaction let a visitor recount the treasury from the chain.
+  // The relay shares the RPC plan the payments settle through, so each visitor is capped (src/relaycap.ts).
   const RPC_READS = new Set(["getLatestBlockhash", "getAccountInfo", "getMultipleAccounts", "getBalance", "getTokenAccountsByOwner", "getTokenAccountBalance", "getMinimumBalanceForRentExemption", "getSignatureStatuses", "getSlot", "getSignaturesForAddress", "getTransaction"]);
-  const relay = (rpcUrl: string) => async (c: Context) => {
+  const relayCaps = new RelayCaps(db, { requests: deps.relayRequests });
+  const relay = (rpcUrl: string, net: RelayNet) => async (c: Context) => {
     const body = (await c.req.json().catch(() => null)) as { method?: string } | { method?: string }[] | null;
     const calls = Array.isArray(body) ? body : body ? [body] : [];
     if (!calls.length || calls.length > 25 || calls.some((x) => !RPC_READS.has(String(x?.method)))) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32601, message: `relay allows only: ${[...RPC_READS].join(", ")}` } }, 400);
+    const verdict = await relayCaps.check(visitorOf(c.req.header("cf-connecting-ip") ?? "local"), calls.map((x) => String(x.method)), net, now());
+    // data.limit tells our own checker a day's refusal from a short wait (packages/afriradar/src/verify.ts).
+    if (!verdict.ok) return c.json({ jsonrpc: "2.0", id: null, error: { code: 429, message: verdict.message, data: { limit: verdict.limit } } }, 429, { "Retry-After": String(verdict.retryAfter) });
     const res = await fetch(rpcUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
   };
-  app.post("/rpc", relay(deps.rpcUrl));
-  if (mainnet) app.post("/rpc/mainnet", relay(mainnet.rpcUrl));
+  app.post("/rpc", relay(deps.rpcUrl, "devnet"));
+  if (mainnet) app.post("/rpc/mainnet", relay(mainnet.rpcUrl, "mainnet"));
 
   // A question's deposit goes into a payment channel before the analyst runs, and a refused question
   // would be refunded at the cost of two network fees. So a paid request with a bad question

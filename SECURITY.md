@@ -16,5 +16,5 @@ Email **hello@afriradar.com** with "security" in the subject. Please include wha
 
 ## Out of scope
 
-- Rate limits on the free demo, faucet and proof endpoints being reached.
+- Rate limits on the free demo, faucet and proof endpoints, or on the `/rpc` relay, being reached.
 - Findings that need a compromised device or browser.

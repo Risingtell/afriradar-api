@@ -2,7 +2,7 @@
 // the faucet's input checks and the RPC relay. A real in-process facilitator, no network: nothing
 // here signs, settles or reads the chain.
 import { readFileSync } from "node:fs";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { generateKeyPairSigner, type KeyPairSigner } from "@solana/kit";
 import { x402Facilitator } from "@x402/core/facilitator";
 import type { FacilitatorClient } from "@x402/core/server";
@@ -21,6 +21,7 @@ import { MAINNET_CLOSED, MAINNET_CLOSED_NOTE } from "../src/geo.js";
 import type { Db } from "../src/db.js";
 import { kindsAt, MONITOR, monitorStatus } from "../src/monitor.js";
 import { RECORDED_ATTACK } from "../src/proof.js";
+import { RELAY_BURST_NOTE, RELAY_WINDOW_SECONDS } from "../src/relaycap.js";
 import { loadedDb } from "./helpers.js";
 
 const RPC = "http://127.0.0.1:9"; // nothing listens: any test that reaches the network fails loudly
@@ -262,6 +263,38 @@ describe("RPC relay", () => {
   it("refuses anything that writes, and oversized batches", async () => {
     expect((await rpc({ jsonrpc: "2.0", id: 1, method: "sendTransaction", params: [] })).status).toBe(400);
     expect((await rpc(Array.from({ length: 26 }, (_, i) => ({ jsonrpc: "2.0", id: i, method: "getSlot" })))).status).toBe(400);
+  });
+
+  const slot = (from: string) => new Request("https://api.afriradar.com/rpc", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": from }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getSlot" }) });
+
+  it("turns a burst away with 429 and Retry-After, before the node is reached", async () => {
+    const capped = await build(true, false, undefined, { relayRequests: { limit: async () => ({ success: false }) } });
+    const node = vi.spyOn(globalThis, "fetch");
+    try {
+      const res = await capped.fetch(slot("203.0.113.9"));
+      expect(res.status).toBe(429);
+      expect(res.headers.get("Retry-After")).toBe(String(RELAY_WINDOW_SECONDS));
+      expect(res.headers.get("Access-Control-Expose-Headers")).toMatch(/Retry-After/);
+      expect(((await res.json()) as { error: unknown }).error).toEqual({ code: 429, message: RELAY_BURST_NOTE, data: { limit: "burst" } });
+      expect(node).not.toHaveBeenCalled();
+    } finally {
+      node.mockRestore();
+    }
+  });
+
+  it("passes allowed reads to the node, counted against the caller's address", async () => {
+    const keys: string[] = [];
+    const open = await build(true, false, undefined, { relayRequests: { limit: async ({ key }) => (keys.push(key), { success: true }) } });
+    const node = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ jsonrpc: "2.0", id: 1, result: 42 }));
+    try {
+      const res = await open.fetch(slot("2001:db8:1:2:3:4:5:6"));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ jsonrpc: "2.0", id: 1, result: 42 });
+      expect(node).toHaveBeenCalledWith(RPC, expect.objectContaining({ method: "POST" }));
+      expect(keys).toEqual(["2001:db8:1:2::/64"]);
+    } finally {
+      node.mockRestore();
+    }
   });
 });
 

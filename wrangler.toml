@@ -24,6 +24,15 @@ migrations_dir = "migrations"
 [ai]
 binding = "AI"
 
+# The RPC relay's per-address burst cap (src/relaycap.ts): requests per address every 10 seconds,
+# counted in memory at each Cloudflare location. namespace_id only has to be unique in the account.
+[[ratelimits]]
+name = "RELAY_REQUESTS"
+namespace_id = "4720101"
+  [ratelimits.simple]
+  limit = 50
+  period = 10
+
 [triggers]
 # 06:17 daily: data ingest and channel rent cleanup. Hourly: the end-to-end payment monitor.
 crons = ["17 6 * * *", "41 * * * *"]

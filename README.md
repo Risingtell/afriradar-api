@@ -174,6 +174,8 @@ matched         2 of 2 ledger rows found on chain for the exact amount
 OK: every payment the API claims is on chain.
 ```
 
+A devnet recount reads through the API's read-only relay (`/rpc`) unless you add `--rpc <url>`. The relay shares the RPC plan the payments settle through, so it has limits. Each address may send 50 requests every 10 seconds. Each day it may make 8,000 recount reads on devnet (a full recount makes about 1,750) and 500 on mainnet, plus 300 reads on each network for building payments. The relay as a whole stops at 25,000 reads a day, with recounts and payments counted apart, so a day of heavy recounting never stops anyone paying. When the relay asks the checker to wait, it waits; when the day's reads are used up, it stops and says so. If the relay turns the web page away, the page builds devnet payments through Solana's public RPC instead. See [`src/relaycap.ts`](src/relaycap.ts).
+
 ## Try it
 
 **In a browser:** open https://api.afriradar.com, pick a product and press Run. The demo pays from a funded devnet wallet, so you need nothing. You can also connect your own Solana wallet (Solflare, Phantom or Backpack, set to devnet); if it has no devnet USDC, the page sends it 0.25 test USDC. To pay real USDC, set **Network** to **Mainnet** and connect a wallet that holds a few cents of USDC on Solana (Phantom, Solflare, Backpack or MetaMask). You still need no SOL: the mainnet price includes the network fee, paid in USDC.
@@ -203,7 +205,7 @@ curl -i https://api.afriradar.com/v1/kenya/unit-trusts
 
 ```bash
 npm install
-npm test                 # 261 tests: data, Kenya, billing rules, facilitator storage, ledger, MCP, discovery, top-ups, SDK, chain verifier, Concordium agent checks
+npm test                 # 289 tests: data, Kenya, billing rules, facilitator storage, ledger, MCP, discovery, top-ups, SDK, chain verifier, Concordium agent checks, relay limits
 npm run typecheck
 ```
 

@@ -9,6 +9,7 @@ import type { Wallet } from "@wallet-standard/base";
 import { connect, disconnect, onWalletsChange, signsMainnetOnly, solanaWallets } from "./wallet.js";
 import { initTopup, prefillTopupWallet } from "./topup.js";
 import { verify, verifyRecent } from "../packages/afriradar/src/verify.js";
+import { SolanaReads } from "./rpc.js";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
@@ -22,6 +23,8 @@ const NETS = {
 } as const;
 type Net = keyof typeof NETS;
 const explorer = (tx: string, n: Net) => `https://explorer.solana.com/tx/${tx}${n === "mainnet" ? "" : "?cluster=devnet"}`;
+// Wallet payments and the balance line read Solana through our relay, and devnet through the public RPC when the relay refuses (web/rpc.ts).
+const reads = new SolanaReads({ devnet: `${location.origin}${NETS.devnet.relay}`, mainnet: `${location.origin}${NETS.mainnet.relay}` }, NETS.devnet.publicRpc);
 
 type Catalog = { dataWeek: string; payTo: string; networks?: { id: string }[]; mainnetClosed?: string; categories: { id: string; name: string }[]; products: { id: string; method: string; path: string; scheme: string; price: string; mainnet?: { price: string; networkFee: string }; summary: string; example: string }[] };
 type LedgerRow = { tx: string | null; chain: Net; route: string; scheme: string; amount: string; usdc: number; payer: string | null; status: string; created_at: string; demo: boolean; monitor: boolean; explorer: string | null; agent?: { verified: boolean; badge: string; check: string } | null };
@@ -292,8 +295,9 @@ async function recount(all: boolean) {
   buttons.forEach((b) => (b.disabled = true));
   const bar = $("recount-bar");
   const out = $("recount-result");
-  const relay = $<HTMLSelectElement>("recount-rpc").value === "relay";
   const network = $<HTMLSelectElement>("recount-net").value as Net;
+  // Solana's public mainnet RPC refuses web pages (web/rpc.ts), so a mainnet recount always reads through the relay.
+  const relay = network === "mainnet" || $<HTMLSelectElement>("recount-rpc").value === "relay";
   const rpcUrl = relay ? `${location.origin}${NETS[network].relay}` : NETS[network].publicRpc;
   const via = relay ? "our relay" : "Solana's public RPC";
   bar.style.width = "0";
@@ -316,7 +320,10 @@ async function recount(all: boolean) {
     }
     bar.style.width = "100%";
   } catch (e) {
-    out.innerHTML = `<span class="bad-text">Could not finish: ${esc((e as Error).message)}.</span> Try the other RPC, or <code>npx afriradar verify ${network === "mainnet" ? "--mainnet" : "--rpc &lt;url&gt;"}</code>.`;
+    const instead = network === "mainnet"
+      ? "Try again later, or run <code>npx afriradar verify --mainnet</code>, which reads Solana's public RPC from your terminal."
+      : "Try the other RPC, or <code>npx afriradar verify --rpc &lt;url&gt;</code>.";
+    out.innerHTML = `<span class="bad-text">Could not finish: ${esc((e as Error).message)}.</span> ${instead}`;
   } finally {
     buttons.forEach((b) => (b.disabled = false));
   }
@@ -380,14 +387,10 @@ function renderWallets() {
   );
 }
 
-async function rpc<T>(method: string, params: unknown[]): Promise<T> {
-  const r = (await (await fetch(NETS[net].relay, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).json()) as { result: T };
-  return r.result;
-}
 async function showBalance(addr: string) {
   const n = net;
   try {
-    const r = await rpc<{ value: { account: { data: { parsed: { info: { tokenAmount: { uiAmount: number } } } } } }[] }>("getTokenAccountsByOwner", [addr, { mint: NETS[n].mint }, { encoding: "jsonParsed" }]);
+    const r = await reads.read<{ value: { account: { data: { parsed: { info: { tokenAmount: { uiAmount: number } } } } } }[] }>(n, "getTokenAccountsByOwner", [addr, { mint: NETS[n].mint }, { encoding: "jsonParsed" }]);
     if (n !== net) return; // the visitor switched network while this was loading
     const bal = r.value.reduce((a, t) => a + t.account.data.parsed.info.tokenAmount.uiAmount, 0);
     if (n === "mainnet") {
@@ -497,20 +500,42 @@ async function run() {
       status(body.receipt?.success ? "Paid and delivered." : "Not charged.", body.receipt?.success ? "ok" : "bad");
     } else {
       if (!own) return status("Connect a wallet first, or switch to the demo wallet.", "bad");
-      // Registered for the chosen network only, so a wallet never pays on the other one.
-      const rpcUrl = `${location.origin}${NETS[n].relay}`;
-      const client = new x402Client()
-        .register(NETS[n].caip2 as `${string}:${string}`, new ExactSvmScheme(own.signer, { rpcUrl }))
-        .register(NETS[n].caip2 as `${string}:${string}`, new UptoSvmScheme(own.signer, { rpcUrl }))
-        // Devnet: the $0.05 question ceiling. Mainnet adds the buyer's network fee in USDC on top
-        // ($0.005 for a question today, more if SOL rises), so it needs headroom above $0.05.
-        .setSpendControls({ maxAmountPerPayment: n === "mainnet" ? "$0.10" : "$0.05" });
+      const signer = own.signer;
       let agreed: number | undefined;
-      client.onAfterPaymentCreation(async ({ selectedRequirements }) => {
-        agreed = Number(selectedRequirements.amount);
-        status("Signed. Settling on Solana...");
-      });
-      const res = await wrapFetchWithPayment(fetch, client)(req.path, req.init);
+      const pay = (rpcUrl: string) => {
+        // Registered for the chosen network only, so a wallet never pays on the other one.
+        const client = new x402Client()
+          .register(NETS[n].caip2 as `${string}:${string}`, new ExactSvmScheme(signer, { rpcUrl }))
+          .register(NETS[n].caip2 as `${string}:${string}`, new UptoSvmScheme(signer, { rpcUrl }))
+          // Devnet: the $0.05 question ceiling. Mainnet adds the buyer's network fee in USDC on top
+          // ($0.005 for a question today, more if SOL rises), so it needs headroom above $0.05.
+          .setSpendControls({ maxAmountPerPayment: n === "mainnet" ? "$0.10" : "$0.05" });
+        client.onAfterPaymentCreation(async ({ selectedRequirements }) => {
+          agreed = Number(selectedRequirements.amount);
+          status("Signed. Settling on Solana...");
+        });
+        return wrapFetchWithPayment(fetch, client)(req.path, req.init);
+      };
+      const first = reads.url(n);
+      let res: Response;
+      try {
+        res = await pay(first);
+      } catch (e) {
+        // No payment was created, so nothing was signed or sent. If the relay turned the reads away,
+        // devnet reads Solana's public RPC instead; mainnet has no public RPC a page may use.
+        const refused = agreed === undefined && reads.isRelay(n, first) ? await reads.refusing(n) : null;
+        if (!refused) throw e;
+        if (!refused.instead) {
+          return status(
+            refused.why.limit === "daily"
+              ? "Not charged. Our Solana relay has reached a daily limit for mainnet, so this page cannot build the payment until 00:00 UTC. An agent with its own Solana RPC can still pay."
+              : "Not charged. Too many requests from your address at once: wait a few seconds and try again.",
+            "bad",
+          );
+        }
+        status("Our relay is busy, so this payment reads Solana's public devnet RPC. Waiting for your wallet to sign...");
+        res = await pay(refused.instead);
+      }
       const header = res.headers.get("PAYMENT-RESPONSE");
       const receipt = header ? (decodePaymentResponseHeader(header) as Settled) : null;
       const data = await res.json().catch(() => null);
@@ -576,6 +601,16 @@ void initTopup();
 $("run-proof").addEventListener("click", () => void runProof());
 $("recount-recent").addEventListener("click", () => void recount(false));
 $("recount-all").addEventListener("click", () => void recount(true));
+// The public RPC choice is for devnet only: Solana's public mainnet RPC refuses web pages.
+function syncRecountRpc() {
+  const mainnet = $<HTMLSelectElement>("recount-net").value === "mainnet";
+  const pick = $<HTMLSelectElement>("recount-rpc");
+  const publicOption = pick.querySelector<HTMLOptionElement>('option[value="public"]');
+  if (publicOption) publicOption.disabled = mainnet;
+  if (mainnet) pick.value = "relay";
+}
+$("recount-net").addEventListener("change", syncRecountRpc);
+syncRecountRpc();
 void loadLedger();
 void loadStatus();
 setInterval(() => void loadLedger(), 20000);

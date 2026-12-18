@@ -20,6 +20,7 @@ import { kindsAt, runMonitor } from "./monitor.js";
 import { jsonRpc } from "./reconcile.js";
 import { feeGuard, LOCK_WAIT, solUsdReader, UPTO_OPEN_LIMITS } from "./netfee.js";
 import { sweepCounters } from "./limits.js";
+import type { Limiter } from "./relaycap.js";
 import { payerLock, sweepPayerLocks } from "./payerlock.js";
 import { watchingRefusals } from "./sends.js";
 
@@ -39,6 +40,8 @@ export type Env = {
   AURORA_APP_KEY?: string;
   /** "testnet" or "mainnet": check paying wallets against that Concordium Agent Registry. Unset = off. */
   CONCORDIUM_AGENTS?: string;
+  /** Rate-limit binding (wrangler.toml [[ratelimits]]): the RPC relay's per-address burst cap. */
+  RELAY_REQUESTS?: Limiter;
 };
 
 const MONITOR_CRON = "41 * * * *"; // wrangler.toml [triggers]
@@ -94,6 +97,7 @@ async function build(env: Env): Promise<Built> {
     aurora: env.AURORA_APP_KEY ? { appKey: env.AURORA_APP_KEY } : undefined,
     siteWeek: () => siteWeek(env.DATA_BASE_URL),
     agents: env.CONCORDIUM_AGENTS === "testnet" || env.CONCORDIUM_AGENTS === "mainnet" ? { rpc: registryRpc(), concordium: env.CONCORDIUM_AGENTS as ConcordiumNet } : undefined,
+    relayRequests: env.RELAY_REQUESTS,
   });
   return { app, upto, db, demoSigner, networks };
 }

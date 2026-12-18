@@ -3,18 +3,18 @@
 // overshoot by much.
 import type { Db } from "./db.js";
 
-/** Adds one to the counter `ns`/`key` and returns the new count. */
-export async function bump(db: Db, ns: string, key: string, now: Date): Promise<number> {
+/** Adds `by` (one unless given) to the counter `ns`/`key` and returns the new count. */
+export async function bump(db: Db, ns: string, key: string, now: Date, by = 1): Promise<number> {
   await db.run(
-    `INSERT INTO kv (ns, k, v, updated_at) VALUES (?, ?, '1', ?)
-     ON CONFLICT (ns, k) DO UPDATE SET v = CAST(CAST(v AS INTEGER) + 1 AS TEXT), updated_at = excluded.updated_at`,
-    ns, key, now.toISOString(),
+    `INSERT INTO kv (ns, k, v, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT (ns, k) DO UPDATE SET v = CAST(CAST(v AS INTEGER) + CAST(excluded.v AS INTEGER) AS TEXT), updated_at = excluded.updated_at`,
+    ns, key, String(by), now.toISOString(),
   );
   return Number((await db.first<{ v: string }>("SELECT v FROM kv WHERE ns = ? AND k = ?", ns, key))?.v ?? 0);
 }
 
 /** The rate-limit counters above: each key names its own hour or day, so a row older than that is never read again. */
-const COUNTER_NAMESPACES = ["agent-check", "aurora", "demo", "faucet", "mainnet-ask", "proof", "redeem", "topup-dry", "topup-quote", "topup-status"] as const;
+const COUNTER_NAMESPACES = ["agent-check", "aurora", "demo", "faucet", "mainnet-ask", "proof", "redeem", "relay", "topup-dry", "topup-quote", "topup-status"] as const;
 
 /** Deletes rate-limit counters last touched over two days ago (one row per visitor and window would otherwise stay forever). */
 export async function sweepCounters(db: Db, now: Date): Promise<number> {

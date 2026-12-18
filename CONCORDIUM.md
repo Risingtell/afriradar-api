@@ -159,7 +159,7 @@ A check that fails says which part failed, in the `reason` field of `/v1/agents/
 
 ## Tests
 
-`npm test` runs the whole API suite (261 tests). The Concordium tests are in `test/concordium.test.ts`, `test/agentwallet.test.ts` and `test/app.test.ts`, named after what they defend, for example:
+`npm test` runs the whole API suite (289 tests). The Concordium tests are in `test/concordium.test.ts`, `test/agentwallet.test.ts` and `test/app.test.ts`, named after what they defend, for example:
 
 - `verifies only when all five checks pass, asking for the badge verdict and the wallet's binding`
 - `says which half is missing when no agent is registered: the binding, or the badge`
