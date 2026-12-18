@@ -14,13 +14,44 @@ type Rpc = (method: string, params: unknown[]) => Promise<unknown>;
 type Batch = (calls: { method: string; params: unknown[] }[]) => Promise<unknown[]>;
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** The AfriRadar relay's refusal for the rest of the day. Ends the check: neither waiting nor a smaller batch would help. */
+class Refused extends Error {}
+/** The longest Retry-After the checker waits out, and how many such waits one request gets before the old backoff takes over. */
+const MAX_WAIT_MS = 30_000;
+const MAX_WAITS = 6;
+
+/** How long a 429 asks the caller to wait, from its Retry-After header (seconds or a date); null if it does not say. */
+function retryAfter(res: Response): number | null {
+  const h = res.headers.get("retry-after")?.trim();
+  if (!h) return null;
+  const ms = /^\d+$/.test(h) ? Number(h) * 1000 : Date.parse(h) - Date.now();
+  return Number.isNaN(ms) ? null : Math.max(0, ms);
+}
+
+/** The relay's reason when a 429 closes it to this address until tomorrow (`error.data.limit` is "daily"), else null. Other RPCs never say this. */
+async function closedForDay(res: Response): Promise<string | null> {
+  const body = (await res.json().catch(() => null)) as { error?: { message?: unknown; data?: { limit?: unknown } } } | null;
+  const message = body?.error?.message;
+  return body?.error?.data?.limit === "daily" && typeof message === "string" ? message.replace(/\.$/, "") : null;
+}
+
 export function jsonRpc(url: string, fetchImpl: typeof fetch = fetch): Rpc {
   return async (method, params) => {
-    for (let attempt = 0; ; attempt++) {
+    for (let tries = 0, waits = 0; ; ) {
       const res = await fetchImpl(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
-      if (res.status === 429 && attempt < 6) {
-        await pause(800 * (attempt + 1));
-        continue; // reads are safe to retry
+      if (res.status === 429) {
+        // Reads are safe to retry. A server that says how long to wait is waited out, unless that is too long.
+        const closed = await closedForDay(res);
+        if (closed) throw new Refused(`${method}: ${closed}`);
+        const wait = retryAfter(res);
+        if (wait !== null && wait <= MAX_WAIT_MS && waits++ < MAX_WAITS) {
+          await pause(wait + 250);
+          continue;
+        }
+        if (tries++ < 6) {
+          await pause(800 * tries);
+          continue;
+        }
       }
       if (!res.ok) throw new Error(`${method}: HTTP ${res.status}`);
       const body = (await res.json()) as { result?: unknown; error?: { message: string } };
@@ -33,13 +64,23 @@ export function jsonRpc(url: string, fetchImpl: typeof fetch = fetch): Rpc {
 /** JSON-RPC batch: many reads in one request, replies matched by id. Rate limits retry the whole batch (reads only). */
 export function jsonRpcBatch(url: string, fetchImpl: typeof fetch = fetch): Batch {
   return async (calls) => {
-    for (let attempt = 0; ; attempt++) {
+    for (let tries = 0, waits = 0; ; ) {
       const res = await fetchImpl(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(calls.map((c, id) => ({ jsonrpc: "2.0", id, method: c.method, params: c.params }))) });
       const limited = res.status === 429;
+      if (limited) {
+        const closed = await closedForDay(res);
+        if (closed) throw new Refused(`batch of ${calls.length}: ${closed}`);
+        // The server said how long to wait: wait and send the same batch again, rather than a smaller one.
+        const wait = retryAfter(res);
+        if (wait !== null && wait <= MAX_WAIT_MS && waits++ < MAX_WAITS) {
+          await pause(wait + 250);
+          continue;
+        }
+      }
       const body = limited ? null : ((await res.json().catch(() => null)) as { id: number; result?: unknown; error?: { message: string } }[] | null);
       const itemLimited = Array.isArray(body) && body.some((r) => r.error && /429|rate limit|too many/i.test(r.error.message));
-      if ((limited || itemLimited) && attempt < 2) {
-        await pause(1000 * (attempt + 1));
+      if ((limited || itemLimited) && tries++ < 2) {
+        await pause(1000 * tries);
         continue;
       }
       if (!res.ok || !Array.isArray(body)) throw new Error(`batch of ${calls.length}: HTTP ${res.status}`);
@@ -109,7 +150,7 @@ export async function chainReceipts(
 
 type Reads = { rpc: Rpc; batch?: Batch; batchSize?: number; onProgress?: Progress };
 
-/** Fetches transactions in batches. A batch the node turns down is retried at half the size, down to one at a time: free plans may limit batches or refuse them. */
+/** Fetches transactions in batches. A batch the node turns down is retried at half the size, down to one at a time: free plans may limit batches or refuse them. The relay closing for the day ends the check instead. */
 async function fetchTransactions(sigs: string[], r: Reads): Promise<Tx[]> {
   const params = (sig: string) => [sig, { encoding: "jsonParsed", commitment: "confirmed", maxSupportedTransactionVersion: 0 }];
   const out: Tx[] = [];
@@ -122,7 +163,7 @@ async function fetchTransactions(sigs: string[], r: Reads): Promise<Tx[]> {
       i += chunk.length;
       r.onProgress?.(i, sigs.length);
     } catch (e) {
-      if (size > 1) {
+      if (size > 1 && !(e instanceof Refused)) {
         size >>= 1;
         continue;
       }

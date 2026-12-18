@@ -58,6 +58,50 @@ describe("verify", () => {
     expect(r).toMatchObject({ ok: true, matched: 7 });
   }, 20_000);
 
+  it("waits out a short Retry-After and sends the same batch again, rather than a smaller one", async () => {
+    const chain = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`t${i}`, 1000]));
+    const w = world(Object.keys(chain).map((tx) => ({ tx, amount: 1000 })), chain);
+    const sizes: number[] = [];
+    const busy = (async (url: string, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+      if (Array.isArray(body) && sizes.push(body.length) === 1) {
+        return Response.json({ jsonrpc: "2.0", id: null, error: { code: 429, message: "Too many relay requests" } }, { status: 429, headers: { "Retry-After": "0" } });
+      }
+      return w.fake(url, init);
+    }) as unknown as typeof fetch;
+    const r = await verify({ baseUrl: "https://api.test", rpcUrl: "https://rpc.test", fetch: busy, batchSize: 3 });
+    expect(r).toMatchObject({ ok: true, matched: 6 });
+    expect(sizes).toEqual([3, 3, 3]);
+  });
+
+  it("stops with the relay's reason when it closes for the day, instead of shrinking the batch", async () => {
+    const chain = { a: 1000, b: 2000 };
+    const w = world(Object.entries(chain).map(([tx, amount]) => ({ tx, amount })), chain);
+    const closed = () => Response.json({ jsonrpc: "2.0", id: null, error: { code: 429, message: "This address has used today's relay allowance.", data: { limit: "daily" } } }, { status: 429, headers: { "Retry-After": "3600" } });
+    let batches = 0;
+    const batchesClosed = (async (url: string, init?: RequestInit) => (Array.isArray(JSON.parse(String(init?.body ?? "null"))) ? (batches++, closed()) : w.fake(url, init))) as unknown as typeof fetch;
+    await expect(verify({ baseUrl: "https://api.test", rpcUrl: "https://rpc.test", fetch: batchesClosed, batchSize: 2 })).rejects.toThrow(/^batch of 2: This address has used today's relay allowance$/);
+    expect(batches).toBe(1); // not retried at a smaller size
+    const allClosed = (async (url: string, init?: RequestInit) => (url.startsWith("https://rpc.test") ? closed() : w.fake(url, init))) as unknown as typeof fetch;
+    await expect(verify({ baseUrl: "https://api.test", rpcUrl: "https://rpc.test", fetch: allClosed })).rejects.toThrow(/^getTokenAccountsByOwner: This address has used today's relay allowance$/);
+  });
+
+  it("treats a long Retry-After from any other RPC as before: smaller batches until it reads", async () => {
+    const chain = Object.fromEntries(Array.from({ length: 4 }, (_, i) => [`t${i}`, 1000]));
+    const w = world(Object.keys(chain).map((tx) => ({ tx, amount: 1000 })), chain);
+    const sizes: number[] = [];
+    const strict = (async (url: string, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+      if (Array.isArray(body) && sizes.push(body.length) && body.length > 2) {
+        return Response.json({ jsonrpc: "2.0", id: null, error: { code: 429, message: "Too many requests" } }, { status: 429, headers: { "Retry-After": "60" } });
+      }
+      return w.fake(url, init);
+    }) as unknown as typeof fetch;
+    const r = await verify({ baseUrl: "https://api.test", rpcUrl: "https://rpc.test", fetch: strict, batchSize: 4 });
+    expect(r).toMatchObject({ ok: true, matched: 4 });
+    expect(sizes).toEqual([4, 4, 4, 2, 2]);
+  }, 20_000);
+
   it("reads one at a time from a node that refuses batches, and still reports any other fault", async () => {
     const chain = { a: 1000, b: 2000, c: 3000 };
     const w = world(Object.entries(chain).map(([tx, amount]) => ({ tx, amount })), chain);

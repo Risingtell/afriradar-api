@@ -95,7 +95,7 @@ npx afriradar verify --mainnet   # the real-USDC payments
 
 `verify` reads every transaction that paid the AfriRadar treasury on Solana, then checks the API's public ledger (`GET /v1/payments`) against it. It fails if the ledger lists a payment the chain does not show for the exact amount.
 
-It shows its progress and names the server it read through. Mainnet is read from Solana's own public server. Devnet goes through the API's read-only relay by default, because Solana's free devnet server allows about one transaction read a second. To check without going through the API, add `--rpc <url>` with any Solana RPC for that network that keeps full history.
+It shows its progress and names the server it read through. Mainnet is read from Solana's own public server. Devnet goes through the API's read-only relay by default, because Solana's free devnet server allows about one transaction read a second. The relay limits how fast and how much one address can read: `verify` waits when the relay asks it to, and stops with the relay's reason if the day's reads are used up. To check without going through the API, add `--rpc <url>` with any Solana RPC for that network that keeps full history.
 
 ## Options
 
