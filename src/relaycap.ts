@@ -2,8 +2,8 @@
 // same keyed RPC plan the facilitator settles payments with: about 10 requests a second and a monthly
 // allowance of credits, one credit per read. So the relay has three kinds of cap:
 // - Per address, a burst cap: requests every 10 seconds, counted by Cloudflare's rate-limit binding
-//   (wrangler.toml [[ratelimits]]) in memory at each location. A recount reads one batch at a time
-//   and stays under it; a script reading in parallel is held to it.
+//   (wrangler.toml [[ratelimits]]) in memory at each location. Cloudflare counts approximately and
+//   locally, so this is a coarse guard against floods at most: the daily caps below hold the budget.
 // - Per address, daily allowances of reads, for each network and each kind of read: ledger reads
 //   (getSignaturesForAddress and getTransaction, which a recount makes) and payment reads
 //   (everything else, which building a payment on the page makes).
@@ -89,10 +89,15 @@ const seen = (t: Tally) => t.total + t.inflight + t.pending;
 
 const untilMidnight = (now: Date) => Math.max(1, Math.ceil((Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1) - now.getTime()) / 1000));
 
+let warned = false;
 async function allows(limiter: Limiter, key: string): Promise<boolean> {
   try {
     return (await limiter.limit({ key })).success;
-  } catch {
+  } catch (e) {
+    if (!warned) {
+      warned = true; // once per isolate: enough for the logs to show the limiter is down
+      console.warn("relay burst limiter failed, so requests go through:", e instanceof Error ? e.message : e);
+    }
     return true;
   }
 }

@@ -2,7 +2,7 @@
 // daily allowances per address and the daily ceilings for the relay as a whole, kept apart for each
 // network and each kind of read. Each test reads on its own day, against one shared database.
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db.js";
 import {
   addressNote, ceilingNote, LEDGER_METHODS, RELAY_BURST_NOTE, RELAY_DAILY, RELAY_REQUESTS_PER_WINDOW, RELAY_WINDOW_SECONDS, RelayCaps, visitorOf,
@@ -60,9 +60,16 @@ describe("the RPC relay caps", () => {
     expect(keys).toEqual(["1.1.1.1"]);
     const broken: Limiter = { limit: async () => { throw new Error("binding down"); } };
     const caps = new RelayCaps(db, { requests: broken });
-    // The last payment read of the day still fits, so the refused one was not counted.
-    expect(await caps.check("1.1.1.1", ["getSlot"], "devnet", at("2026-03-01T10:00:00Z"))).toEqual({ ok: true });
-    expect(await caps.check("1.1.1.1", ["getSlot"], "devnet", at("2026-03-01T10:00:00Z"))).toMatchObject({ ok: false, limit: "daily", message: addressNote("devnet", "payment") });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      // The last payment read of the day still fits, so the refused one was not counted.
+      expect(await caps.check("1.1.1.1", ["getSlot"], "devnet", at("2026-03-01T10:00:00Z"))).toEqual({ ok: true });
+      expect(await caps.check("1.1.1.1", ["getSlot"], "devnet", at("2026-03-01T10:00:00Z"))).toMatchObject({ ok: false, limit: "daily", message: addressNote("devnet", "payment") });
+      expect(warn).toHaveBeenCalledTimes(1); // a failing limiter shows in the logs, once per isolate
+      expect(String(warn.mock.calls[0][0])).toMatch(/relay burst limiter failed/);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("gives each address a daily allowance for each network and kind of read, refused past it until 00:00 UTC, spending nothing when refused", async () => {

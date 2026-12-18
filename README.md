@@ -174,7 +174,7 @@ matched         2 of 2 ledger rows found on chain for the exact amount
 OK: every payment the API claims is on chain.
 ```
 
-A devnet recount reads through the API's read-only relay (`/rpc`) unless you add `--rpc <url>`. The relay shares the RPC plan the payments settle through, so it has limits. Each address may send 50 requests every 10 seconds. Each day it may make 8,000 recount reads on devnet (a full recount makes about 1,750) and 500 on mainnet, plus 300 reads on each network for building payments. The relay as a whole stops at 25,000 reads a day, with recounts and payments counted apart, so a day of heavy recounting never stops anyone paying. When the relay asks the checker to wait, it waits; when the day's reads are used up, it stops and says so. If the relay turns the web page away, the page builds devnet payments through Solana's public RPC instead. See [`src/relaycap.ts`](src/relaycap.ts).
+A devnet recount reads through the API's read-only relay (`/rpc`) unless you add `--rpc <url>`. The relay shares the RPC plan the payments settle through, so it has daily limits. Each address may make 8,000 recount reads a day on devnet (a full recount makes about 1,750) and 500 on mainnet, plus 300 reads a day on each network for building payments. The relay as a whole stops at 25,000 reads a day, with recounts and payments counted apart, so a day of heavy recounting never stops anyone paying. When the relay asks the checker to wait, it waits; when the day's reads are used up, it stops and says so. If the relay turns the web page away, the page builds devnet payments through Solana's public RPC instead. See [`src/relaycap.ts`](src/relaycap.ts).
 
 ## Try it
 
